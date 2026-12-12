@@ -153,7 +153,7 @@ export function createGallery(opts = {}) {
 
   // floor: concrete with dirt in the contact shadows of the specimens
   const floor = M.blend(M.pbr('concrete', { tile: 0.9, tint: [0.62, 0.62, 0.64] }), M.surface({ albedo: '#14110e', roughness: 0.85 }),
-    M.cavity({ amount: M.mul(grime, 0.5), scale: 22, aoWeight: 1.3, breakup: 0.5, sharpness: 1.6 }));
+    M.cavity({ amount: M.mul(grime, 0.5), scale: 22, aoWeight: 1.3, breakup: 0.5, sharpness: 1.6, gain: 0 }));   // flat floor: AO only, no curvature taps
   layer.assign({ id: 1 }, floor);
 
   // back row: one ball per PBR set

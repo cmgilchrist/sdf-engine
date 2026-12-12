@@ -164,7 +164,7 @@ export const DECAL_DESIGNS = {
   // paint stencil, aspect 3: text between two chevrons
   stencil(S = 512, text = 'LIFT HERE') {
     const a = 3, p = createPainter(S, a);
-    p.fill(sd.text(text, 0, 0, 0.3, 0.036), '#f2f2ee');
+    p.fill(sd.text(text, 0, 0, 0.3, 0.021), '#f2f2ee');
     for (const s of [-1, 1]) p.fill(sd.union(sd.segment(s * 1.36, 0.0, s * 1.22, 0.17, 0.03), sd.segment(s * 1.36, 0.0, s * 1.22, -0.17, 0.03)), '#f2f2ee');
     return { data: p.toUint8(), aspect: a, S };
   },

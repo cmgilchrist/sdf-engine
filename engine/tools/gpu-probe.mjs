@@ -5,6 +5,8 @@
 // For each phase: mean fps, 5th-percentile fps (frame-time p95), GPU ms (EXT_disjoint_timer_query), internal resolution
 // and scale (min / mean), samples. Prints a table, writes <OUT>/probe.json + <OUT>/probe-table.txt and one screenshot
 // per preset and phase. Starts its own static server unless PORT points at a running one.
+// Per-pass GPU ms (the renderer's timer queries, ?passms=1 -> window.__labPassMs) are averaged per phase into passMs and printed
+// as a second table (PASSMS=0 turns them off).
 // Usage: node tools/gpu-probe.mjs [path=/examples/sandworm/preview.html] [seconds=8]
 // Env: W, H (viewport, default 1920x1080), PRESETS (draft,high,ultra), VIEW (turntable), OUT (probe), HEADED=1 (visible
 //      window; recommended on Windows laptops), CHROME (executable; default: installed Google Chrome), PORT (existing server),
@@ -22,6 +24,7 @@ const W = +(process.env.W || 1920), H = +(process.env.H || 1080);
 const out = path.resolve(process.env.OUT || 'probe');
 const presets = (process.env.PRESETS || 'draft,high,ultra').split(',').map((s) => s.trim()).filter(Boolean);
 const view = process.env.VIEW || 'turntable';
+const passms = process.env.PASSMS !== '0';
 // Vulkan on Windows: D3D11 (Chrome's default) compiles the big SDF shader for minutes, and gl picks the Intel iGPU on hybrid laptops
 const angle = process.env.ANGLE || (process.platform === 'win32' ? 'vulkan' : 'gl');
 fs.mkdirSync(out, { recursive: true });
@@ -55,7 +58,7 @@ const SAMPLER = () => {
     if (!pr.on || lab.drawn === pr.seen) return;
     pr.seen = lab.drawn;
     const sr = lab.sr, s = sr.internalSize;
-    pr.rec.push({ t: lab.lastDrawn, drawn: lab.drawn, gpu: sr.gpuMs, scale: sr.scale, w: s.w, h: s.h, spp: sr.sampleCount });
+    pr.rec.push({ t: lab.lastDrawn, drawn: lab.drawn, gpu: sr.gpuMs, scale: sr.scale, w: s.w, h: s.h, spp: sr.sampleCount, pass: window.__labPassMs ? { ...window.__labPassMs } : null });
   };
   requestAnimationFrame(tick);
 };
@@ -77,12 +80,15 @@ async function measure(label, seconds, during = null) {
   const scales = rec.map((x) => x.scale);
   const last = rec[rec.length - 1];
   const gpuMs = gpus.length ? gpus.reduce((a, b) => a + b, 0) / gpus.length : null;
+  const passMs = {};
+  for (const x of rec) for (const [k, v] of Object.entries(x.pass || {})) if (Number.isFinite(v)) (passMs[k] ||= []).push(v);
+  for (const k of Object.keys(passMs)) passMs[k] = +(passMs[k].reduce((a, b) => a + b, 0) / passMs[k].length).toFixed(3);
   return {
     ...r, frames, fps: +((frames * 1000) / span).toFixed(1), fpsP5: +Math.min(1000 / p95, (frames * 1000) / span).toFixed(1),
     ms: +(span / Math.max(frames, 1)).toFixed(2), gpuMs: gpuMs == null ? null : +gpuMs.toFixed(2), gpuFps: gpuMs ? +(1000 / gpuMs).toFixed(0) : null,
     scaleMin: +Math.min(...scales).toFixed(2), scaleMean: +(scales.reduce((a, b) => a + b, 0) / scales.length).toFixed(2),
     res: `${last.w}x${last.h}`, sppEnd: last.spp,
-    t16: firstTime(rec, 16, pt0), t64: firstTime(rec, 64, pt0),
+    t16: firstTime(rec, 16, pt0), t64: firstTime(rec, 64, pt0), ...(Object.keys(passMs).length ? { passMs } : {}),
   };
 }
 function firstTime(rec, n, t0) { const x = rec.find((r) => r.spp >= n); return x ? +((x.t - t0) / 1000).toFixed(2) : null; }
@@ -106,7 +112,7 @@ const shot = (f) => page.screenshot({ path: path.join(out, f), timeout: 120000 }
 const results = [];
 let gpuName = '', banner = null;
 for (const q of presets) {
-  const url = `http://localhost:${port}${p}${p.includes('?') ? '&' : '?'}view=${encodeURIComponent(view)}&quality=${q}`;
+  const url = `http://localhost:${port}${p}${p.includes('?') ? '&' : '?'}view=${encodeURIComponent(view)}&quality=${q}${passms ? '&passms=1' : ''}`;
   const t0 = Date.now();
   await openPage();
   try { await page.goto(url, { waitUntil: 'commit', timeout: 300000 }); }
@@ -146,7 +152,11 @@ const table = [
   line(Object.fromEntries(cols.map(([k]) => [k, k]))),
   ...results.map(line),
 ].join('\n');
-console.log('\n' + table);
+const passKeys = [...new Set(results.flatMap((r) => Object.keys(r.passMs || {})))];
+const passTable = passKeys.length ? ['', 'per-pass GPU ms (timer queries, mean over the phase)',
+  ['preset'.padEnd(7), 'phase'.padEnd(11), ...passKeys.map((k) => k.padEnd(9))].join(' '),
+  ...results.filter((r) => r.passMs).map((r) => [String(r.preset).padEnd(7), String(r.phase).padEnd(11), ...passKeys.map((k) => String(r.passMs[k] ?? '-').padEnd(9))].join(' '))].join('\n') : '';
+console.log('\n' + table + passTable);
 fs.writeFileSync(path.join(out, 'probe.json'), JSON.stringify({ gpu: gpuName, banner, page: p, view, W, H, secs, results }, null, 2));
-fs.writeFileSync(path.join(out, 'probe-table.txt'), table + '\n');
+fs.writeFileSync(path.join(out, 'probe-table.txt'), table + passTable + '\n');
 console.log(`\n-> ${path.join(out, 'probe-table.txt')}`);

@@ -356,6 +356,25 @@ def _inward_thickness(V, F, P, N, eps):
     return t + eps
 
 
+def _encode_bricks(d, ins, h, band):
+    """== sdfeval.encode_q(np.where(ins, -dd, dd), band) with dd = np.minimum(d, BAND_VOX) * h, bit for
+    bit (same float32 operations in the same order), but in place on `d` (a fresh copy from fancy
+    indexing): the slab arrays hold tens of millions of samples, and the five temporaries of the
+    expression dominated build_grid's numpy time."""
+    if d.dtype != np.float32 or type(h) is not float or type(band) is not float:
+        dd = np.minimum(d, BAND_VOX) * h       # other dtypes promote differently: original expression
+        return sdfeval.encode_q(np.where(ins, -dd, dd), band)
+    np.minimum(d, BAND_VOX, out=d)
+    d *= h
+    np.negative(d, out=d, where=ins)
+    d /= band
+    np.clip(d, -1.0, 1.0, out=d)
+    d *= 127.5
+    d += 127.5
+    np.round(d, out=d)
+    return d.astype(np.uint8)
+
+
 def _props(shape):
     g = GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, g)
@@ -579,8 +598,7 @@ def build_grid(shape, h: float, log=None, check: bool = True, n_check: int = 400
                 lin = sel[used]
                 cells = np.column_stack([lin % nbx, (lin // nbx) % nby, lin // per_layer]).astype(np.int64)
                 ins = _inside_bricks(cells, *par)
-                dd = np.minimum(dist[used], BAND_VOX) * h
-                datas.append(sdfeval.encode_q(np.where(ins, -dd, dd), band))
+                datas.append(_encode_bricks(dist[used], ins, h, band))
                 keep_lin.append(lin)
         z0 = z1
     keep = np.concatenate(keep_lin) if keep_lin else np.zeros(0, np.int64)

@@ -59,6 +59,7 @@ GRID_H: dict = {}
 SHAPES: list = []
 INFO: list = []
 LIB = None
+WBOX: list = []                 # optimal world bbox per RECS index (computed once, reused by extent_job)
 LOGF = None
 WORK = ""
 
@@ -237,7 +238,7 @@ def extent_job(args):
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape
     from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
     solid = world_solid(RECS[iid])
-    lo, hi = bbox_of(solid)
+    lo, hi = WBOX[iid]                                # == bbox_of(solid), computed in the write stage
     e = np.zeros(3)
     e[axis] = sgn
     L = float(np.linalg.norm(hi - lo)) * 2 + 10
@@ -286,7 +287,7 @@ def extent_job(args):
 
 # ---------------------------------------------------------------------------------------------
 def main():
-    global RECS, SHAPES, INFO, LIB, LOGF, ARGS, INST
+    global RECS, SHAPES, INFO, LIB, LOGF, ARGS, INST, WBOX
     ap = argparse.ArgumentParser(description="STEP -> SDF library converter")
     ap.add_argument("step_path", metavar="step")
     ap.add_argument("--model", required=True)
@@ -654,10 +655,16 @@ def main():
     insts_out = []
     world_lo, world_hi = np.full(3, np.inf), np.full(3, -np.inf)
     step_lo, step_hi = np.full(3, np.inf), np.full(3, -np.inf)
+    # RECS[i].local / .xf are final after the read stage, so the optimal world bboxes from the groups
+    # stage are reused (BRepBndLib.AddOptimal is the expensive part); only hybrid patch records
+    # appended since then are computed here
+    wbox_groups = wbox
     wbox = []
     for i, rec in enumerate(RECS):
-        ws = world_solid(rec)
-        llo, lhi = bbox_of(ws)                # group-local == STEP pose (axis value 0)
+        if i < len(wbox_groups):
+            llo, lhi = wbox_groups[i]
+        else:
+            llo, lhi = bbox_of(world_solid(rec))  # group-local == STEP pose (axis value 0)
         wbox.append((llo, lhi))
         step_lo, step_hi = np.minimum(step_lo, llo), np.maximum(step_hi, lhi)
         sid = inst[i]["shape"]
@@ -691,6 +698,7 @@ def main():
     # 7. verification ----------------------------------------------------------------------------
     t = time.time()
     LIB = sdfeval.Library.load(out)
+    WBOX = wbox
     ver = run_parallel(verify_job, list(range(len(SHAPES))), nproc=args.jobs, timeout=3600, log=log,
                        label="verify shape")
     for sid in range(len(SHAPES)):

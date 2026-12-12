@@ -16,9 +16,16 @@ three.js is vendored in `vendor/`, so `npm install` is optional for viewing:
 node tools/serve.mjs [port]     # default 5190 (or PORT env); add --open to launch the browser
 ```
 
-The server serves `viewer/` at `/` and `../library/` at `/library/`. `/library/index.json` is the
-file itself if present, otherwise a generated list of every subdirectory with a `manifest.json`
-(`_`-prefixed entries are listed last). URL parameters: `?model=<id>`.
+The server serves `viewer/` at `/`, `../../engine/` at `/engine/` (the renderer lives in
+`engine/stepsdf` + `engine/kinematics`) and a library folder at `/library/`: `../library/` (public
+samples) by default, or any folder with `--library <dir>` / `STEPSDF_LIBRARY=<dir>` — point it at your
+own converted entries instead of copying them here. `/library/index.json` is the file itself if
+present, otherwise a generated list of every subdirectory with a `manifest.json` (`_`-prefixed entries
+are listed last).
+
+URL parameters: `?model=<id>`, `?lib=<url>` (library root on any server that allows the request, e.g.
+`?lib=http://localhost:8000/my-library/`), `?enclosure=1`. **Folder…** (top left) opens a library
+folder or a single entry folder from disk; files are read locally, nothing is uploaded.
 
 ## Controls
 
@@ -45,14 +52,14 @@ for debugging.
 
 ## Embedding in another page
 
-`src/stepsdf.js` is a plain ES module that imports `three` as a bare specifier. It works with any
-three 0.186.1 import map:
+`engine/stepsdf/index.js` (re-exported by `src/stepsdf.js`) is a plain ES module that imports `three` as a
+bare specifier. It works with any three 0.186.1 import map:
 
 ```html
 <script type="importmap">{ "imports": { "three": "../node_modules/three/build/three.module.js" } }</script>
 ```
 ```js
-import { StepSdfScene } from './step-sdf/stepsdf.js';  // copy src/stepsdf.js, shader.js, bvh.js, demo.js
+import { StepSdfScene } from '<engine>/stepsdf/index.js';   // engine/stepsdf + engine/kinematics + engine/scene (BVH), no copies
 const scene = await StepSdfScene.load('/library/arm/', { onProgress: (f) => {} });
 scene.attach(renderer, camera);   // WebGL2 WebGLRenderer, PerspectiveCamera in mm (near ~1, far ~1e5)
 const v = scene.viewPreset('iso-front-left', camera.aspect);
@@ -62,7 +69,9 @@ scene.setAxis('J2', 30);  // joint name, link name, label or group id (limits en
 const demo = scene.demo();         // {name, duration, at(t) -> {joint: value}}; scene.setAxes(demo.at(t))
 ```
 
-The page must also serve the `library/` folder (e.g. map `/library/*` in your server).
+The page must also serve the `library/` folder (e.g. map `/library/*` in your server), or pass a source
+built from a user-picked folder: `StepSdfScene.load(filesLibrary(input.files).entry(id))`
+(`engine/stepsdf/source.js`).
 `scene.render()` draws to the default framebuffer; it does not compose with a three.js scene graph.
 See `docs/API.md` for the full contract.
 
@@ -133,10 +142,12 @@ Debugging: `scene.debugView = 1|2|3|4|5` shows sun shadow, AO, normals, albedo, 
 | Path | Purpose |
 | --- | --- |
 | `index.html`, `src/app.js`, `src/ui.css` | viewer UI shell (model picker, views, axes, picking, stats) |
-| `src/stepsdf.js`, `src/shader*.js`, `src/bvh.js` | `StepSdfScene` raymarch renderer (`docs/API.md`) |
+| `../../engine/stepsdf/` | `StepSdfScene` raymarch renderer (`docs/API.md`), data sources (URL / picked folder), shaders, demos; BVH builder from `../../engine/scene/bvh.js` |
+| `../../engine/kinematics/` | URDF + kinematics.json loading, joint chain, limits, forward kinematics, per-link matrix packing |
+| `src/stepsdf.js`, `src/shader.js`, `src/bvh.js`, `src/demo.js` | re-export shims of `engine/stepsdf` (old import paths keep working) |
 | `tools/serve.mjs` | zero-dependency static server; `export startServer(port)` |
-| `src/demo.js` | auto joint demo sequences (shared by UI and shoot) |
 | `tools/shoot.mjs`, `tools/shoot.html`, `tools/shoot-page.js` | headless stills / axis.mp4 / joints.mp4 / limits.png |
+| `tools/gate.mjs` | parity + speed gate: two viewer roots, same library folder, pixel diff + ms/sample |
 | `tools/validate-gpu.mjs`, `tools/ref-sdf.py` | GPU SDF vs `pipeline/sdfeval.py` check |
 | `tools/check-entry.py` | CPU structural + SDF sanity check of a library entry |
 | `tools/make-arm-entry.py` | synthetic `library/arm` entry (4-joint arm, exact primitives only) |

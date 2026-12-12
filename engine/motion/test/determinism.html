@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>engine/motion determinism</title>
+<pre id="log">running…</pre>
+<script type="module">
+// Browser half of the determinism check: page main thread ("live") vs a module Web Worker (sim.worker.js), same sim
+// definition modules as node. Results land in window.__det (hashes per path per t); determinism-browser.mjs compares
+// them with node's. ?case=chase|wander|all
+import { createSimCache } from '../timeline.js';
+import { createSimHost, loadSimDef } from '../simhost.js';
+import { CASES, scrubOrder, frameHash, digestHash } from './cases.js';
+const q = new URLSearchParams(location.search);
+const which = q.get('case') || 'all';
+const logEl = document.getElementById('log');
+const lines = [];
+const log = (s) => { lines.push(s); logEl.textContent = lines.join('\n'); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function run(name, c) {
+  const res = { name, liveFresh: {}, liveScrub: {}, worker: {}, workerFresh: {}, host: {}, mode: null };
+  for (const t of c.ts) {
+    const def = await loadSimDef(c.module, 'default', c.args);
+    const cache = createSimCache({ create: def.create, dt: def.dt, keyEvery: def.keyEvery, trackers: def.trackers || {} });
+    const f = cache.frame(t, c.seed, c.params);
+    res.liveFresh[t] = frameHash(f) + ':' + digestHash(def, cache.at(t, c.seed, c.params).sim);
+  }
+  {
+    const def = await loadSimDef(c.module, 'default', c.args);
+    const cache = createSimCache({ create: def.create, dt: def.dt, keyEvery: def.keyEvery, trackers: def.trackers || {} });
+    for (const t of scrubOrder(c.ts)) {
+      const f = cache.frame(t, c.seed, c.params);
+      res.liveScrub[t] = frameHash(f) + ':' + digestHash(def, cache.at(t, c.seed, c.params).sim);
+    }
+  }
+  {
+    const host = await createSimHost({ module: c.module, args: c.args, worker: 'auto' });
+    res.mode = host.mode;
+    for (const t of scrubOrder(c.ts)) { const m = await host.frameAsync(t, c.seed, c.params, { hash: true }); res.worker[t] = m.hash + ':' + (m.digest ?? null); }
+    for (const t of c.ts) { const m = await host.frameAsync(t, c.seed, c.params, { hash: true, fresh: true }); res.workerFresh[t] = m.hash + ':' + (m.digest ?? null); }
+    host.close();
+  }
+  {
+    // playback: requestAnimationFrame-paced, simulated clock 1/60 s per frame (wall-clock independent), worker run-ahead
+    const host = await createSimHost({ module: c.module, args: c.args, worker: 'auto', ahead: 1, every: 4 });
+    const end = c.ts[c.ts.length - 1], tick = 1 / 60;
+    let stepMs = 0;
+    for (let k = 0; k * tick <= end + 1e-9; k++) {
+      const t = k * tick;
+      const t0 = performance.now();
+      host.at(t, c.seed, c.params);
+      stepMs = Math.max(stepMs, performance.now() - t0);
+      for (const tc of c.ts) if (tc > t - 1e-9 && tc < t + tick - 1e-9) {
+        const f = host.cache.frame(tc, c.seed, c.params);
+        res.host[tc] = frameHash(f) + ':' + digestHash(host.def, host.at(tc, c.seed, c.params).sim);
+      }
+      await new Promise((r) => requestAnimationFrame(() => r()));
+    }
+    res.hostStats = { ...host.stats, worstFrameMs: +stepMs.toFixed(2) };
+    host.close();
+  }
+  log(`${name}: worker mode=${res.mode} ${JSON.stringify(res.hostStats)}`);
+  return res;
+}
+const out = {};
+for (const [name, c] of Object.entries(CASES)) if (which === 'all' || which === name) out[name] = await run(name, c);
+window.__det = out;
+window.__detDone = true;
+log('done');
+</script>

@@ -57,7 +57,7 @@ float gBrPad = 0.0;                     // breathing: bound padding, mm (set by 
 
 export const BREATHE_GLSL = /* glsl */ `
 // ================================================================ BREATHING (breathe > 0 only; see breathe.js)
-// The formulas are the deformation-channel layer (src/deform.js, df_br_*). Weight is the Breathe toggle
+// The formulas are the deformation-channel layer (engine/motion/deform.js, df_br_*). Weight is the Breathe toggle
 // (0 or 1). Rate and depth are the sliders. gLong still kills the body swell, as before.
 // body swell at straight-worm height z, mm. arc is unclamped so the phase matches the old z/wormLen term.
 float br_swell(float z) {

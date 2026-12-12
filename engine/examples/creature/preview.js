@@ -1,5 +1,5 @@
 // Creature example page: engine-only creature (locomotion + deformation over terrain).
-import { createRayLab } from '../../preview/raylab.js';
+import { createRayLab } from '../../host/index.js';
 import model from './creature.model.js';
 import { VIEWS } from './views.js';
 

@@ -21,50 +21,53 @@ More: [turntable-build.mp4](engine/examples/sandworm/media/turntable-build.mp4),
 ## What is in the repository
 
 ```
-engine/                    browser engine (plain ES modules, no bundler)
-  vendor/implicitjs/       renderer: sphere tracer, presets, accumulation, adaptive resolution (implicit.js fork)
-  preview/raylab.js        host page: cameras, timeline, params panel, shot mode for headless renders
-  src/                     the systems
-    sdfkit.glsl.js         math kit: primitives, operators, bounds, deformers, patterns, spline tubes, surface placement
-    sdf.js                 the same primitives and operators in JS (CPU evaluation)
-    world.js, world.glsl.js        world objects: per-object bounds, per-ray culling, shadow proxies
-    worldperf.glsl.js      per-ray terrain march, footprint LOD
-    terrain.js, terrain.glsl.js    heightfield terrain: analytic base + R16F displacement, stamps
-    loco.js                locomotion: head-history trail, body sampled by arc length
-    deform.js              deformation layers: breath, wave, peristalsis, bulge, strike
-    anim.js                animation layer stack with weights
-    sim.js                 fixed-step seedable sim, steering helpers
-    timeline.js            sim cache for live play, scrub and offline frames; camera rigs
+engine/                    browser engine: plain ES modules, relative imports, no bundler; one index.js per module
+  core/                    SDF math kit: GLSL primitives, operators, smooth ops, bounds, deformers, repetition with LOD,
+                           noise, Lipschitz-tracked ops, spline tubes; the same formulas in JS for CPU evaluation
+  scene/                   world layer (bounded objects, per-ray culling, shadow proxies), scene graph, BVH bounds tree,
+                           bake/ (baked R16F 3D distance textures)
+  render/                  renderer: over-relaxed sphere tracing, draft/high presets, ultra path tracer, accumulation,
+                           TAA, adaptive resolution, shader variants per preset, per-pass GPU timers
+  materials/               palettes, Mat/Env, BRDF, sky and fog, tone mapping
+  terrain/                 heightfield terrain: analytic base + R16F displacement, stamps, dirty-region uploads
+  motion/                  seedable fixed-step sim, steering, locomotion, deformation channels, anim layer stack,
+                           timeline cache and camera rigs, Web Worker sim host
+  kinematics/              URDF + JSON chains, forward kinematics, packed per-link matrices
+  stepsdf/                 runtime for converted STEP libraries (instancing, part bounds, kinematic links)
+  host/                    raylab viewer shell: cameras, params panel, timeline, HUD, shot mode for headless renders
+  tools/                   static server, headless shots, video, GPU probe, parity gate
   examples/
     primitives/            gallery of exact SDF primitives and operators
     creature/              a generic serpent on locomotion + deformation over terrain
     sandworm/              port of earthtojake's sandworm.gsl + long body, swallow, breathing (see NOTICE)
-    chase/                 the worm hunts a fleeing animal: sim, terrain stamps, director camera
+    chase/                 the worm hunts a fleeing animal: sim, terrain stamps, anim layers, director camera
     worldbench/            performance bench with run-time A/B toggles
-  tools/                   static server, headless shots, video, GPU frame-rate probe
+  vendor/implicitjs/       upstream implicit.js (MIT): GLSL library, parameters, animation
 stepsdf/                   STEP assemblies -> SDF library entries + kinematics
   pipeline/                Python converter (OCP / cadquery-ocp, numpy, open3d)
   viewer/                  WebGL2 raymarched viewer with per-link transforms and joint sliders
   library/arm, library/mini-machine    synthetic example entries (no CAD source)
-docs/                      ARCHITECTURE, KINEMATICS, PERFORMANCE, ENGINE-SYSTEMS, WORLD-API, STEPSDF-FORMAT
+docs/                      ENGINE (module map), ARCHITECTURE, ENGINE-SYSTEMS, WORLD-API, KINEMATICS, PERFORMANCE, STEPSDF-FORMAT
 ```
+
+The module map with each module's public API is in [docs/ENGINE.md](docs/ENGINE.md).
 
 ## Architecture in one picture
 
 ```
- sim (sim.js, behaviour)  ->  timeline cache (timeline.js)  ->  frame at t (live, scrub, video)
+ sim + behaviour (motion)  ->  timeline cache (motion)  ->  frame at t (live, scrub, video; sim optionally in a Worker)
           |                                                         |
- locomotion trail (loco.js) -> deformation layers (deform.js, anim.js) -> spline pack (sdfkit)
+ locomotion trail (motion) -> deformation channels + anim layers (motion) -> spline pack (core)
           |                                                         |
- world objects + terrain (world.js, terrain.js) -> uniforms -> one GLSL map(p) -> sphere tracer (implicitjs scene)
+ world objects + terrain (scene, terrain) -> uniforms -> one GLSL map(p) -> sphere tracer (render) -> host (raylab)
                                                                     |
-                    perf layer: bounds, per-ray culling, LOD, proxies, bakes, accumulation, adaptive resolution
+     perf: bounds, BVH, per-ray culling, footprint LOD, proxies, bakes, accumulation, TAA, adaptive resolution
 ```
 
 A scene is an `implicit.js/0.1.0` module with params, animations, bounds, a `scene` block and a GLSL string that
-defines `vec2 map(vec3 p)` (distance in metres, material id) and `material()`. Systems contribute GLSL chunks and
+defines `vec2 map(vec3 p)` (distance in metres, material id) and `material()`. Modules contribute GLSL chunks and
 uniforms; `onFrame(ctx)` updates the world each frame from a pure function of time. See
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [engine/render/README.md](engine/render/README.md).
 
 ## Quick start
 
@@ -76,6 +79,8 @@ npm start                      # http://localhost:5178/ ; opens the browser
 #           /examples/creature/preview.html  /examples/primitives/preview.html  /examples/worldbench/preview.html
 node tools/shoot.mjs creature  # headless stills (SwiftShader) from tools/shots.json
 node tools/video.mjs examples/sandworm --view turntable-build --seconds 12
+node tools/gpu-probe.mjs /examples/sandworm/preview.html   # fps, GPU ms and per-pass ms per preset (real GPU)
+node tools/gate.mjs --base ../../older-checkout/engine     # pixel parity + frame time vs another engine tree
 ```
 
 The kinematics viewer:

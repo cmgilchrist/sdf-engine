@@ -1,13 +1,13 @@
 // GPU-vs-reference SDF validation: evaluates the viewer's shader SDF (StepSdfScene.probe) at points
 // sampled per shape and compares with pipeline/sdfeval.py (via tools/ref-sdf.py).
-// usage: node tools/validate-gpu.mjs --model _test [--points 2000]
+// usage: node tools/validate-gpu.mjs --model _test [--points 2000] [--library <dir>]
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { chromium } from 'playwright-core';
-import { startServer } from './serve.mjs';
+import { startServer, setLibraryRoot } from './serve.mjs';
 
 // headless Chrome must not see a (possibly stale) X/Wayland display, or ANGLE fails to create WebGL
 function headlessEnv() { const e = { ...process.env }; delete e.DISPLAY; delete e.WAYLAND_DISPLAY; return e; }
@@ -15,7 +15,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const model = arg('model', '_test');
 const npts = +arg('points', 2000);
-const entry = path.resolve(here, '..', '..', 'library', model);
+const libraryRoot = path.resolve(arg('library', path.resolve(here, '..', '..', 'library')));
+setLibraryRoot(libraryRoot);
+const entry = path.join(libraryRoot, model);
 const tmp = path.join(os.tmpdir(), `stepsdf-ref-${model}.bin`);
 console.log(execFileSync('python3', [path.join(here, 'ref-sdf.py'), entry, String(npts), tmp], { encoding: 'utf8' }).trim());
 const rec = new Float32Array(fs.readFileSync(tmp).buffer.slice(0));

@@ -80,6 +80,24 @@ The "on" rows render at a higher internal resolution in the same or less GPU tim
   goes from 14 to 75 fps.
 - Still-phase GPU ms is unreliable in these probes: High splits each accumulation sample into strips.
 
+## Where each technique lives
+
+| technique | module |
+|---|---|
+| over-relaxed sphere tracing with safe fallback, presets as data, shader variants per preset, program cache, parallel compile | `engine/render` (`shaders/march.glsl.js`, `presets.js`, `shader.js`) |
+| accumulation, TAA, adaptive internal resolution, strip-split still samples, dirty-checked uniforms | `engine/render/renderer.js` |
+| dirty-row / dirty-column texture uploads (terrain stamps, data textures) | `engine/render/textures.js`, `engine/terrain` |
+| per-object bounds, per-ray culling, shadow / AO proxies | `engine/scene` (world layer) |
+| bounds tree (BVH) for many objects or parts | `engine/scene/bvh*.js`, `engine/stepsdf` |
+| per-ray terrain march, footprint LOD (`worldFade`) | `engine/render/worldperf.glsl.js` |
+| domain repetition with LOD, Lipschitz-tracked ops | `engine/core` (`repeat.glsl.js`, `lipschitz.glsl.js`) |
+| baked static distance fields (R16F 3D) | `engine/scene/bake` |
+| sim off the main thread (Web Worker, exact snapshots) | `engine/motion/simhost.js` |
+| sandworm-specific LOD, needle culling, baked base | `engine/examples/sandworm` (`perf.js`, `bake.js`) |
+
+Per-pass GPU ms: `gpu-probe.mjs` loads pages with `?passms=1` and prints a second table from `window.__labPassMs`
+(`accum`, `taa`, `copy`, `display`). Image parity between two engine trees: `node tools/gate.mjs --base <other engine dir>`.
+
 ## Reproduce
 
 ```sh

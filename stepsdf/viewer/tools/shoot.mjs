@@ -24,7 +24,7 @@ import { fileURLToPath } from 'url';
 // headless Chrome must not see a (possibly stale) X/Wayland display, or ANGLE fails to create WebGL
 function headlessEnv() { const e = { ...process.env }; delete e.DISPLAY; delete e.WAYLAND_DISPLAY; return e; }
 const viewerRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const libraryRoot = path.resolve(viewerRoot, '..', 'library');
+const engineRoot = path.resolve(viewerRoot, '..', '..', 'engine');
 
 // ---------- args ----------
 const argv = process.argv.slice(2);
@@ -41,7 +41,7 @@ const USAGE = `usage: node tools/shoot.mjs --model <id> [--size 1600x1000] [--fr
          [--views iso-front-left,iso-rear-right,front,side,top,detail] [--no-stills]
          [--mp4] [--mp4-size 1280x720] [--mp4-seconds 8] [--fps 30] [--mp4-samples 4] [--mp4-frames N] [--orbit-deg 50]
          [--joints-mp4] [--limits] [--limits-size 640x400] [--limits-frames 8]
-         [--chrome <path>] [--headed]`;
+         [--library <dir>] [--out <dir>] [--chrome <path>] [--headed]`;
 if (opt.help || !opt.model || opt.model === true) { console.log(USAGE); process.exit(opt.help ? 0 : 1); }
 const num = (k, d) => {
   const v = opt[k]; if (v == null || v === true) return d;
@@ -52,6 +52,8 @@ const size = (k, d) => {
   if (!m) { console.error(`--${k} must look like 1600x1000`); process.exit(1); } return [+m[1], +m[2]];
 };
 const model = String(opt.model);
+// --library <dir>: library folder outside the repo (default ../library); --out <dir>: previews folder
+const libraryRoot = path.resolve(typeof opt.library === 'string' ? opt.library : path.resolve(viewerRoot, '..', 'library'));
 const [W, H] = size('size', '1600x1000');
 const [MW, MH] = size('mp4-size', '1280x720');
 const samples = Math.max(1, Math.round(num('frames', 32)));
@@ -70,7 +72,7 @@ const orbitDeg = num('orbit-deg', 50);
 const stub = false;
 
 const entryDir = path.join(libraryRoot, model);
-const outDir = path.join(entryDir, 'previews');
+const outDir = typeof opt.out === 'string' ? path.resolve(opt.out) : path.join(entryDir, 'previews');
 if (!stub && !fs.existsSync(path.join(entryDir, 'manifest.json'))) {
   console.error(`No library entry: ${path.join(entryDir, 'manifest.json')}`); process.exit(1);
 }
@@ -84,7 +86,7 @@ async function inlineServer() {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.bin': 'application/octet-stream' };
   const srv = http.createServer((req, res) => {
     let u; try { u = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
-    const [base, rel] = u.startsWith('/library/') ? [libraryRoot, u.slice(8)] : [viewerRoot, u];
+    const [base, rel] = u.startsWith('/library/') ? [libraryRoot, u.slice(8)] : u.startsWith('/engine/') ? [engineRoot, u.slice(7)] : [viewerRoot, u];
     const f = path.resolve(base, '.' + path.posix.normalize('/' + rel));
     if (!f.startsWith(base + path.sep)) { res.writeHead(403); return res.end(); }
     fs.readFile(f, (err, data) => {
@@ -98,7 +100,8 @@ async function inlineServer() {
 }
 let srv;
 try {
-  const { startServer } = await import('./serve.mjs');
+  const { startServer, setLibraryRoot } = await import('./serve.mjs');
+  setLibraryRoot(libraryRoot);
   srv = await startServer(0);
   if (!srv.listening) await new Promise((r) => srv.once('listening', r));
 } catch (e) {

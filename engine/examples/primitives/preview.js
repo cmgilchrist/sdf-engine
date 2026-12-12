@@ -1,6 +1,6 @@
 // SDF Library lab page: a raymarched gallery of exact signed-distance primitives and operators (./sdf.implicit.js),
 // hosted by the shared raylab (camera AUTO/FREE, quality presets). Views live in ./views.js.
-import { createRayLab } from '../../preview/raylab.js';
+import { createRayLab } from '../../host/index.js';
 import model from './sdf.implicit.js';
 import { VIEWS } from './views.js';
 

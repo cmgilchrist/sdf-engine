@@ -117,7 +117,8 @@ const ready = (async () => {
   gl = renderer.getContext();
   camera = new THREE.PerspectiveCamera(30, W / H, 1, 1e5);
   const mod = await import('../src/stepsdf.js');
-  scene = await mod.StepSdfScene.load('/library/' + encodeURIComponent(model) + '/', { cutaway: q.get('enclosure') !== '1' });
+  const lib = (q.get('lib') || '/library/').replace(/\/?$/, '/'); // ?lib=<url>: library root served elsewhere
+  scene = await mod.StepSdfScene.load(lib + encodeURIComponent(model) + '/', { cutaway: q.get('enclosure') !== '1' });
   scene.attach(renderer, camera);
   scene.setAdaptive(false);
   scene.setQuality(quality);

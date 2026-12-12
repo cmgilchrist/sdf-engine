@@ -1,7 +1,9 @@
 // Zero-dependency static server for the STEP-SDF viewer.
-// usage: node tools/serve.mjs [port] [--open]     (default port 5190, or PORT env)
+// usage: node tools/serve.mjs [port] [--open] [--library <dir>]   (default port 5190, or PORT env)
 //   /            -> viewer/
-//   /library/*   -> ../library/*   (path-traversal safe)
+//   /engine/*    -> ../../engine/*  (engine/stepsdf + engine/kinematics; the viewer's src/ shims import them)
+//   /library/*   -> <dir>/*  (--library or STEPSDF_LIBRARY; default ../library, the public sample entries;
+//                   point it at a private library folder instead of copying data into the tree)
 //   /library/index.json -> ../library/index.json if present, else a generated listing of entries
 // Import from other tools:  import { startServer } from './serve.mjs'; const srv = await startServer(0);
 import http from 'http';
@@ -10,8 +12,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const viewerRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const libraryRoot = path.resolve(viewerRoot, '..', 'library');
-const DEFAULT_PORT = +(process.argv.slice(2).find((a) => /^\d+$/.test(a)) || process.env.PORT || 5190);
+const engineRoot = path.resolve(viewerRoot, '..', '..', 'engine');
+const libArg = process.argv.indexOf('--library');
+let libraryRoot = path.resolve(libArg > 0 ? process.argv[libArg + 1] : process.env.STEPSDF_LIBRARY || path.resolve(viewerRoot, '..', 'library'));
+/** serve a different library folder (tools importing startServer) */
+export function setLibraryRoot(dir) { libraryRoot = path.resolve(dir); manifestCache.clear(); }
+const DEFAULT_PORT = +(process.argv.slice(2).find((a, i, all) => /^\d+$/.test(a) && all[i - 1] !== '--library') || process.env.PORT || 5190);
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -122,6 +128,7 @@ async function handle(req, res) {
   }
   let f;
   if (u.startsWith('/library/')) f = safeJoin(libraryRoot, u.slice('/library'.length));
+  else if (u.startsWith('/engine/')) f = safeJoin(engineRoot, u.slice('/engine'.length));
   else f = safeJoin(viewerRoot, u);
   if (!f) { res.writeHead(403); return res.end(); }
   if (path.basename(f) === 'node_modules' || f.includes(path.sep + 'node_modules' + path.sep)) return notFound(res, u);

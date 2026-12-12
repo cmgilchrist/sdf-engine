@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><pre id="o"></pre>
+<script type="module">
+// Diagnostic: per-step hashes of the wander sim + Math function fingerprints, compared with node by mathprobe.mjs.
+import { probe } from './mathprobe.js';
+window.__probe = probe(); window.__probeDone = true; document.getElementById('o').textContent = 'done';
+</script>

@@ -1,17 +1,17 @@
 // Creature demo: a generic serpent built only from engine pieces and plain primitives.
-// - terrain:     src/terrain.js rolling dunes (analytic base + R16F displacement)
-// - locomotion:  src/loco.js head-history trail; the body is the path sampled by arc length (no foot sliding)
-// - deformation: src/deform.js layers summed on the path (breath swell, lateral wave, peristalsis)
-// - body:        src/sdfkit.glsl.js spline tube (kit_splineClosestB) with ring relief that fades with footprint LOD
-// - world:       src/world.js objects with bounds and shadow proxies; src/worldperf.glsl.js per-ray terrain march
+// - terrain:     engine/terrain rolling dunes (analytic base + R16F displacement)
+// - locomotion:  engine/motion/loco.js head-history trail; the body is the path sampled by arc length (no foot sliding)
+// - deformation: engine/motion/deform.js layers summed on the path (breath swell, lateral wave, peristalsis)
+// - body:        engine/core/sdfkit.glsl.js spline tube (kit_splineClosestB) with ring relief that fades with footprint LOD
+// - world:       engine/scene world objects with bounds and shadow proxies; engine/render/worldperf.glsl.js per-ray terrain march
 // Motion is a pure function of t (the trail is re-run over the last few seconds each frame), so live play,
 // scrubbing and offline shots agree.
-import { createWorld, quat } from '../../src/world.js';
-import { createTerrain } from '../../src/terrain.js';
-import { WORLDPERF_HELPERS, worldPerfGlsl } from '../../src/worldperf.glsl.js';
-import { SDFKIT_CORE, SDFKIT_BOUNDS, SDFKIT_SPLINE, kitSplinePack } from '../../src/sdfkit.glsl.js';
-import { applyDeform, breathClock, breathPad01 } from '../../src/deform.js';
-import { createTrail, spineHeight } from '../../src/loco.js';
+import { createWorld, quat } from '../../scene/index.js';
+import { createTerrain } from '../../terrain/index.js';
+import { WORLDPERF_HELPERS, worldPerfGlsl } from '../../render/index.js';
+import { SDFKIT_CORE, SDFKIT_BOUNDS, SDFKIT_SPLINE, kitSplinePack } from '../../core/index.js';
+import { applyDeform, breathClock, breathPad01 } from '../../motion/index.js';
+import { createTrail, spineHeight } from '../../motion/index.js';
 
 const BODY = 7.0, SPEED = 2.2, N = 20, R0 = 0.32;
 const terrain = createTerrain({ name: 'terHeight', size: [256, 256], extent: [-20, -20, 20, 20], base: { type: 'dunes', amp: 0.45, ripple: 0.01, scale: 0.9, y: 0 }, maxSlope: 2.0 });

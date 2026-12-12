@@ -8,3 +8,5 @@ __pycache__/
 *.pyc
 work/
 .DS_Store
+gate-out/
+stepsdf/library/*/previews/timing.json

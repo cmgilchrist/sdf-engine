@@ -1,5 +1,5 @@
 // Chase page with perf A/B toggles: the chase lab page on chase-ab.model.js.
-import { createRayLab } from '../../preview/raylab.js';
+import { createRayLab } from '../../host/index.js';
 import model from './chase-ab.model.js';
 import { VIEWS } from '../chase/views.js';
 createRayLab({

@@ -1,17 +1,17 @@
 # Engine systems reference
 
-Every component is GPU SDF raymarching (engine/vendor/implicitjs scene + engine/preview/raylab.js); nothing is triangulated. Each section: what it
+Every component is GPU SDF raymarching (engine/render + engine/host/raylab.js); nothing is triangulated. Each section: what it
 does, the file, the API, and how another asset reuses it.
 
 ## Performance: bounds, culling, LOD, proxies, bakes
 
-**Per-object bounds and per-ray culling** (src/world.glsl.js, worldSkip / worldSceneRay). Every world object has a bound sphere (local
+**Per-object bounds and per-ray culling** (engine/scene/world.glsl.js, worldSkip / worldSceneRay). Every world object has a bound sphere (local
 centre + radius, moved with the object by `world.set(id, { pos, quat, scale, bound })`). Outside it, worldMap uses the sphere distance
 instead of the object. Once per ray, the engine hook `sceneRay()` intersects the ray with every sphere, so a ray that misses an object never
 evaluates it, and a ray heading for one jumps straight to its entry. This per-ray test is finer than screen tiles and follows moving
 objects with no extra pass. Reuse: give each object a tight bound and update it with its pose, padded by any deformation (swell, wave).
 
-**Per-ray terrain march** (src/worldperf.glsl.js, `worldPerfGlsl({ terrain: true })`). For primary and bounce rays, the heightfield is
+**Per-ray terrain march** (engine/render/worldperf.glsl.js, `worldPerfGlsl({ terrain: true })`). For primary and bounce rays, the heightfield is
 marched alone, once per ray, inside `sceneRay()`. Each step is one height fetch, with no objects and no engine-loop overhead, and the step
 is bounded by the terrain's slope, so it never passes a crossing. worldMap's terrain term on that ray is then the distance along the ray to
 the hit, divided by the engine's over-relaxation so a relaxed step never passes a crest. The exact `terrainSDF()` is used within a few
@@ -19,7 +19,7 @@ pixels of the hit and for normals, AO taps and shadow rays (a per-ray march on s
 angles over steep stamps). Reuse: put `WORLDPERF_HELPERS` before the object functions and `worldPerfGlsl()` after them,
 before `world.glsl`. It defines the engine hook itself and calls `worldSceneRay`.
 
-**Footprint LOD** (src/worldperf.glsl.js). `worldFootprint(WORLD_OBJ_<id>)` gives metres per pixel in the object's local frame (it
+**Footprint LOD** (engine/render/worldperf.glsl.js). `worldFootprint(WORLD_OBJ_<id>)` gives metres per pixel in the object's local frame (it
 follows the camera distance and the object's scale). `worldFade(i, a, b, shadowDrop)` fades a detail term from 1 to 0 as the footprint
 passes a..b, smoothly, so detail never pops. It is 0 on shadow and AO rays when `shadowDrop` is set. Reuse: multiply sub-pixel relief by
 it and skip the noise call when it is 0. The sandworm uses the same scheme (examples/sandworm/perf.js: fades, a mid-level hide bound, needle-layer
@@ -41,17 +41,17 @@ toggles `?wperf=0|1&wlod=0|1&wshadow=0|1`. Probe it with tools/gpu-probe.mjs (on
 
 ## Renderer, world, terrain, timeline (systems 1, 4, 7)
 
-**Renderer** (vendor/implicitjs/src/lib/scene, sceneShader.js, sceneRenderer.js). GPU sphere tracer for implicit.js scene models. One `map()` call site per program, so big SDFs compile. Presets draft / high / ultra, progressive accumulation when still, adaptive resolution while moving. Model hooks: `mapShadow(p)`, `sceneRay(...)`, `scene.textures2d` / `scene.textures3d`, `scene.uniforms` + `sr.setUniform`. The engine emits the uniform declarations; a model that also writes `uniform` lines for the same names will not compile.
+**Renderer** (engine/render: shader.js, renderer.js, shaders/). GPU sphere tracer for implicit.js scene models. One `map()` call site per program, so big SDFs compile. Presets draft / high / ultra, progressive accumulation when still, adaptive resolution while moving. Model hooks: `mapShadow(p)`, `sceneRay(...)`, `scene.textures2d` / `scene.textures3d`, `scene.uniforms` + `sr.setUniform`. The engine emits the uniform declarations; a model that also writes `uniform` lines for the same names will not compile.
 
-**Host** (preview/raylab.js). `createRayLab({ title, model, views, panel, onFrame })`. Shot mode is `?shot=<view>&t=&w=&h=&spp=&quality=`. A view may set `camera(t, ctx)` and `duration`. `onFrame`'s return value is `ctx.frame` for the rig.
+**Host** (engine/host/raylab.js). `createRayLab({ title, model, views, panel, onFrame })`. Shot mode is `?shot=<view>&t=&w=&h=&spp=&quality=`. A view may set `camera(t, ctx)` and `duration`. `onFrame`'s return value is `ctx.frame` for the rig.
 
-**World** (src/world.js, src/world.glsl.js). `createWorld({ maxObjects, terrain, objects: [{ id, fn, shadowFn, bound }], sceneRay })`. Each object is a GLSL function in its local frame. `world.set(id, { pos, quat, scale, bound, visible })`, then `world.upload(sr)`. `vec2 map(vec3 p) { return worldMapV(p); }` and, when every object has a `shadowFn`, `float mapShadow(vec3 p) { return worldMapShadow(p); }`. Quaternions are `[x, y, z, w]`; `quat.lookRotation(fwd, up)` maps local +Z to `fwd`. Give each object a cheap `shadowFn` and a tight bound padded by swell and wave. `scale` must be > 0; hide with `visible: false`.
+**World** (engine/scene/world.js, engine/scene/world.glsl.js). `createWorld({ maxObjects, terrain, objects: [{ id, fn, shadowFn, bound }], sceneRay })`. Each object is a GLSL function in its local frame. `world.set(id, { pos, quat, scale, bound, visible })`, then `world.upload(sr)`. `vec2 map(vec3 p) { return worldMapV(p); }` and, when every object has a `shadowFn`, `float mapShadow(vec3 p) { return worldMapShadow(p); }`. Quaternions are `[x, y, z, w]`; `quat.lookRotation(fwd, up)` maps local +Z to `fwd`. Give each object a cheap `shadowFn` and a tight bound padded by swell and wave. `scale` must be > 0; hide with `visible: false`.
 
-**Terrain** (src/terrain.js, src/terrain.glsl.js). `createTerrain({ name, size, extent, base, maxSlope })`. Height is an analytic base plus an R16F displacement. `add(x, z, radius, fn)`, `stamp(x, z, kernel)`, `decay(k, dt)`, `heightAt`, `upload`. Kernels: `mound(radius, height)` (`.dh` is the travelling bump: `add` of `-dh` at the old centre and `+dh` at the new one), `furrow(dirX, dirZ, width, depth)`, `crater(radius, depth, rim)`. Keep the measured slope under `maxSlope` or the march oversteps. `decay` relaxes displacement back toward the base and leaves the dunes.
+**Terrain** (engine/terrain/terrain.js, engine/terrain/terrain.glsl.js). `createTerrain({ name, size, extent, base, maxSlope })`. Height is an analytic base plus an R16F displacement. `add(x, z, radius, fn)`, `stamp(x, z, kernel)`, `decay(k, dt)`, `heightAt`, `upload`. Kernels: `mound(radius, height)` (`.dh` is the travelling bump: `add` of `-dh` at the old centre and `+dh` at the new one), `furrow(dirX, dirZ, width, depth)`, `crater(radius, depth, rim)`. Keep the measured slope under `maxSlope` or the march oversteps. `decay` relaxes displacement back toward the base and leaves the dunes.
 
-**Timeline** (src/timeline.js). `createSimCache({ create, dt, keyEvery, trackers })`. `cache.at(t, seed, params)` is the frame for live play, scrub and offline video. `params` is plain JSON (no functions, no terrain). `followTracker` / `followCam` and `wideCam` are the rigs. The sim contract is `step(dt)`, `snapshot()`, `restore(s)`, `state`, `t`.
+**Timeline** (engine/motion/timeline.js). `createSimCache({ create, dt, keyEvery, trackers })`. `cache.at(t, seed, params)` is the frame for live play, scrub and offline video. `params` is plain JSON (no functions, no terrain). `followTracker` / `followCam` and `wideCam` are the rigs. The sim contract is `step(dt)`, `snapshot()`, `restore(s)`, `state`, `t`.
 
-## Locomotion (system 2) — src/loco.js
+## Locomotion (system 2) — engine/motion/loco.js
 
 The head moves. The body is that path, sampled by arc length, so the skin does not slide along the ground. Each sample stores `x, z, depth, heading`. Depth is 0 on the surface and 1 buried, and it stays with the sample, so a dive or a breach is carried by the segments that were there when the head passed. `y` is not stored. `spineHeight(ground, depth, arch)` drapes the centreline: belly in the sand, buried under it, and an arch on the way between. Pose (wave, strike, swell) is not written into the trail.
 
@@ -64,7 +64,7 @@ const pts = trail.polyline(18, bodyLength);      // tail -> head, each with .arc
 
 `headingDir(heading)` is the horizontal forward, heading 0 = +X. Another asset reuses the trail for any spline body (a vehicle rut, a snake, a root).
 
-## Deformation channel (system 3) — src/deform.js
+## Deformation channel (system 3) — engine/motion/deform.js
 
 Layers sum on the path frame. None of them replaces the path. `applyDeform(points, ctx)` reads `{ x, y, z, r, arc }` from tail to head and adds:
 
@@ -82,7 +82,7 @@ The sandworm's Breathe toggle is this layer at idle. `examples/sandworm/breathe.
 
 Chase bakes the swell into the spline radii on the CPU (so the bound matches) and uses `df_br_*` on the GPU only for the plate gap, the needle flex and the rim/maw pulse, so the tube is not swollen twice.
 
-## Behaviour sim (system 5) — src/sim.js, examples/chase/chase-sim.js
+## Behaviour sim (system 5) — engine/motion/sim.js, examples/chase/chase-sim.js
 
 `createSim(seed, params, spec)` is a fixed-step, seedable sim. `spec.init(ctx)` and `spec.step(state, dt, ctx)` with `ctx = { rng, params, vec }`. `snapshot` / `restore` are structured clones, so a scrub returns to the same state. Helpers: `steerSeek`, `steerFlee`, `steerArrive`, `integrateHeading` (rate-limited speed and yaw), `approach` (exponential). `vec.wrap` folds an angle into (-π, π].
 
@@ -90,11 +90,11 @@ Chase bakes the swell into the spline radii on the CPU (so the bound matches) an
 
 Exertion is a smoothed goal: low in the tunnel, up through the emerge and the chase, 1 at the strike, held through the swallow, then a slow decay to idle after the devour. Breath rate is `9 + 9 * exertion` breaths/min and depth is `0.042 + 0.058 * exertion`. The phase `breaths += rate/60 * dt` is continuous. The sandworm sliders are the same numbers at idle (rate 10, depth 0.04, weight 1).
 
-## Animation layering (system 6) — src/anim.js
+## Animation layering (system 6) — engine/motion/anim.js
 
 `createLayerStack()` is named layers with weights. Each layer reads `ctx.sim` and writes `ctx.out`. Later layers see earlier writes. `chaseLayers()` is the hunt stack: breathe, wave, peristalsis, strike, swallow. The swallow does not replace locomotion or the breath; it adds a gape and the bulge weight. `stack.setWeight(name, w)` turns a layer down without another code path.
 
-The chase page (`examples/chase/chase.implicit.js`) builds the spine from the trail, runs `chaseLayers`, then `applyDeform`, and uploads the packed spline (`kitSplinePack` from src/sdfkit.glsl.js). The worm, the animal and the spray are world objects, each with a `shadowFn` and a per-frame bound. Plates and needles fade with `worldFade(WORLD_OBJ_worm, ...)`.
+The chase page (`examples/chase/chase.implicit.js`) builds the spine from the trail, runs `chaseLayers`, then `applyDeform`, and uploads the packed spline (`kitSplinePack` from engine/core/sdfkit.glsl.js). The worm, the animal and the spray are world objects, each with a `shadowFn` and a per-frame bound. Plates and needles fade with `worldFade(WORLD_OBJ_worm, ...)`.
 
 ## Terrain stamps in the chase
 

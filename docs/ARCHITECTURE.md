@@ -4,16 +4,18 @@ The engine has five layers. Each one is a plain ES module that contributes GLSL 
 Nothing is triangulated: every pixel is the result of sphere tracing one distance field.
 
 ```
-5  scenes / examples         engine/examples/*            a model module: params, animations, scene block, GLSL, onFrame
-4  behaviour + time          src/sim.js, src/timeline.js  seedable fixed-step sims, sim cache, camera rigs
-3  motion                    src/loco.js, src/deform.js, src/anim.js   trails, additive deformation layers, layer stack
-2  world                     src/world*.js, src/terrain*.js            bounded objects, terrain, culling, LOD, proxies
-1  math + renderer           src/sdfkit.glsl.js, src/sdf.js, vendor/implicitjs/src/lib/scene, preview/raylab.js
+5  scenes / examples   engine/examples/*                   a model module: params, animations, scene block, GLSL, onFrame
+4  behaviour + time    engine/motion (sim, timeline)       seedable fixed-step sims, sim cache, camera rigs, worker host
+3  motion              engine/motion (loco, deform, anim)  trails, additive deformation channels, layer stack
+2  world               engine/scene, engine/terrain        bounded objects, scene graph, BVH, terrain, culling, LOD, proxies
+1  math + renderer     engine/core, engine/render,         SDF kit + JS mirror; sphere tracer, presets, TAA;
+                       engine/materials, engine/host       palettes, BRDF, tone mapping; viewer shell
 ```
+Module map and public APIs: [ENGINE.md](ENGINE.md).
 
 ## 1. Renderer
 
-`engine/vendor/implicitjs/src/lib/scene` is a GPU sphere tracer for implicit.js scene models (a fork of
+`engine/render` is a GPU sphere tracer for implicit.js scene models (a fork of
 earthtojake's implicit.js, see its README for the scene format). One `map()` call site per program so very large
 fields still compile. Presets **draft / high / ultra** (ultra is a path tracer with bounces and a firefly clamp),
 progressive jittered accumulation while still, adaptive resolution while moving.
@@ -26,15 +28,15 @@ GLSL contract for a model:
 - `scene.uniforms` declares typed uniforms (`float`, `int`, `vec3`, `vec4` arrays); the engine emits
   the declarations. `scene.textures2d` / `scene.textures3d` load data textures (R16F heightfields, baked fields).
 
-The host (`preview/raylab.js`) adds cameras, the timeline scrubber, a parameter panel and **shot mode**
+The host (`engine/host/raylab.js`) adds cameras, the timeline scrubber, a parameter panel and **shot mode**
 (`?shot=<view>&t=&w=&h=&spp=`), which `tools/shoot.mjs`, `tools/video.mjs` and `tools/gpu-probe.mjs` drive headless.
 
-## 2. SDF math kit (src/sdfkit.glsl.js, src/sdf.js)
+## 2. SDF math kit (engine/core/sdfkit.glsl.js, engine/core/sdf.js)
 
 All GLSL symbols are prefixed `kit_` so the kit composes with any model.
 
 - **Primitives**: exact sphere, box, round box, capsule, capped cylinder, torus; ellipsoid as a bound
-  (Quilez formulas). `src/sdf.js` has the same catalogue in JS for CPU evaluation and tests.
+  (Quilez formulas). `engine/core/sdf.js` has the same catalogue in JS for CPU evaluation and tests.
 - **Operators with material ids**: `kit_opU` (keep the closer id), `kit_opS` (cut faces take the cutter's id),
   `kit_opI`, smooth union with blended or dominant id (`kit_opSmoothUw` returns the blend weight so attributes
   can be mixed). Smooth min/max are the quadratic form, where k is the maximum inflation.

@@ -1,17 +1,17 @@
-// Chase behaviour (system 5, on top of src/sim.js). Fixed 1/120 s, seedable, deterministic.
+// Chase behaviour (system 5, on top of engine/motion/sim.js). Fixed 1/120 s, seedable, deterministic.
 // The worm pursues; the target flees. Phases, in order: tunnel (mound + furrow) -> emerge
 // (crater + spray) -> chase -> strike / catch -> swallow while still moving (bulge down the
 // spine) -> dive (splash, furrow decays). Exertion rises through the chase, peaks at the
 // strike, stays up through the swallow and eases back to idle after the devour. The breath
-// layer (src/deform.js) reads that exertion as rate and depth.
+// layer (engine/motion/deform.js) reads that exertion as rate and depth.
 //
 // Terrain stamps are a log inside the state. Playing forward applies each op once; a scrub
 // restores a keyframe and replays the log, so the heightfield matches t. createSimCache
-// (src/timeline.js) drives step / snapshot / restore — the same code path as an offline frame.
-import { createSim, mulberry32, vec, steerSeek, steerFlee, integrateHeading, approach } from '../../src/sim.js';
-import { createTrail, spineHeight, headingDir } from '../../src/loco.js';
-import { createBulgeChain, breathShape } from '../../src/deform.js';
-import { mound } from '../../src/terrain.js';
+// (engine/motion/timeline.js) drives step / snapshot / restore — the same code path as an offline frame.
+import { createSim, mulberry32, vec, steerSeek, steerFlee, integrateHeading, approach } from '../../motion/index.js';
+import { createTrail, spineHeight, headingDir } from '../../motion/index.js';
+import { createBulgeChain, breathShape } from '../../motion/index.js';
+import { mound } from '../../terrain/index.js';
 
 export const CHASE_DURATION = 24;
 export const BODY_LENGTH = 12.5;
@@ -386,8 +386,8 @@ export function createChaseSim(seed, params = {}, terrain) {
       trail.restore(s.trail);
       bulge.restore(s.bulge);
       moundRef = s.moundRef ? { ...s.moundRef } : null;
+      // the terrain holds log[0, cursor); a later snapshot's log extends it, so replay the rest (an earlier one: rebuild)
       if (s.cursor == null || s.cursor < cursor) { terrain.reset(); cursor = 0; }
-      else cursor = s.cursor;
       replay();
       cursor = sim.state.stamps.length;
     },

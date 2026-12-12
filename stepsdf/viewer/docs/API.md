@@ -1,7 +1,7 @@
-# StepSdfScene API contract (viewer/src/stepsdf.js)
+# StepSdfScene API contract (engine/stepsdf/scene.js; viewer/src/stepsdf.js re-exports it)
 
 Plain ES module, imports `three` as bare specifier (import map maps it to ./vendor/three.module.min.js;
-a host page can map it to its own three 0.186.1).
+a host page can map it to its own three 0.186.1). Joint chains are engine/kinematics `KinematicChain`s.
 
 Viewer world = model frame rotated so that +Y is up (manifest.upAxis "Z" -> (x,y,z) => (x, z, -y)), units **mm**.
 Ground plane y = bounds.min.y.
@@ -9,6 +9,7 @@ Ground plane y = bounds.min.y.
 ```js
 import { StepSdfScene } from './src/stepsdf.js';
 const scene = await StepSdfScene.load('/library/arm/', { onProgress(frac){} });  // fetches manifest.json + sdf.bin
+// or a source: StepSdfScene.load(urlSource(url)) / StepSdfScene.load(filesLibrary(fileList).entry(id))
 scene.manifest                 // parsed manifest.json
 scene.kinematics               // parsed library/<id>/kinematics.json or null (loaded automatically when present)
 scene.axes                     // joints: [{name (joint name, else group name), link (group name), label, groupId,

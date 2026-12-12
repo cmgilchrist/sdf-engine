@@ -1,6 +1,6 @@
 // Sandworm lab page: earthtojake's GSL sandworm ported to one raymarched SDF, hosted by the shared raylab
 // (camera AUTO/FREE, PARAMS panel, quality presets, timeline). Views live in ./views.js.
-import { createRayLab } from '../../preview/raylab.js';
+import { createRayLab } from '../../host/index.js';
 import model, * as sandworm from './sandworm.implicit.js';
 import { VIEWS } from './views.js';
 

@@ -1,5 +1,5 @@
 // World bench page: the world-layer perf systems on a chase-like scene, hosted by the shared raylab.
-import { createRayLab } from '../../preview/raylab.js';
+import { createRayLab } from '../../host/index.js';
 import model from './worldbench.model.js';
 import { VIEWS } from './views.js';
 createRayLab({

@@ -1,0 +1,53 @@
+# Improvement log
+
+Closed loop: measure every scene on the RTX laptop GPU (frame time per pass, fps) and score image quality against a high-sample path-traced reference (FLIP, SSIM); find the top bottleneck and the worst quality gap; fix in parallel; keep a change only if it is faster with no quality loss, or better quality with no fps drop. Stop after two rounds in a row gain under 3 % fps and under 1 % quality, or after 8 rounds.
+
+## Round 0: refactor (parity move)
+- Module split (core, scene, render, materials, terrain, motion, kinematics, stepsdf, host, tools, examples). Pixel gate: 14/14 scenes bit-identical to the pre-refactor tree.
+- RTX (RTX PRO 4000 Blackwell laptop GPU, Chrome on Vulkan): all 14 scenes x 3 presets pixel-identical to the pre-refactor tree at 1920x1080, 16 spp. STEP viewer (two machine-tool models, 3 views): pixel-identical, 10-15 % less time per sample, library load 2.6 s -> 0.6 s.
+- Throughput metric used in every round: samples per second of a fixed 1920x1080 offline shot (16 spp, seed 1, alternating A/B in one browser, median of 3-5), so adaptive resolution and idle frames cannot skew it. Differences under about 10 % are inside the noise of a shared GPU.
+
+| scene | preset | before (samples/s) | after (samples/s) | change |
+|---|---|---|---|---|
+| sandworm-turntable | draft | 10.4 | 10.3 | -1% |
+| sandworm-turntable | high | 8.7 | 8.5 | -2% |
+| sandworm-turntable | ultra | 5.5 | 5.5 | -0% |
+| sandworm-maw | draft | 8.6 | 8.6 | +0% |
+| sandworm-maw | high | 7.5 | 7.3 | -2% |
+| sandworm-maw | ultra | 5.4 | 5.4 | +1% |
+| sandworm-breathing | draft | 17.4 | 17.7 | +2% |
+| sandworm-breathing | high | 13.1 | 8.4 | -36% |
+| sandworm-breathing | ultra | 5.3 | 5.3 | -0% |
+| sandworm-swallow | draft | 10.1 | 12.4 | +22% |
+| sandworm-swallow | high | 8.7 | 9.7 | +11% |
+| sandworm-swallow | ultra | 6.7 | 5.7 | -16% |
+| chase-follow-6 | draft | 17.9 | 17.9 | +0% |
+| chase-follow-6 | high | 10.2 | 9.4 | -9% |
+| chase-follow-6 | ultra | 7.3 | 7.4 | +1% |
+| chase-follow-12 | draft | 17.0 | 16.9 | -1% |
+| chase-follow-12 | high | 10.1 | 9.6 | -5% |
+| chase-follow-12 | ultra | 7.4 | 7.4 | -0% |
+| chase-wide-3 | draft | 49.7 | 48.2 | -3% |
+| chase-wide-3 | high | 39.8 | 39.6 | -1% |
+| chase-wide-3 | ultra | 31.5 | 31.3 | -1% |
+| chase-wide-15 | draft | 17.1 | 17.0 | -1% |
+| chase-wide-15 | high | 9.3 | 9.1 | -3% |
+| chase-wide-15 | ultra | 6.9 | 6.9 | -0% |
+| creature-follow | draft | 6.9 | 7.0 | +2% |
+| creature-follow | high | 4.4 | 4.7 | +7% |
+| creature-follow | ultra | 3.0 | 3.0 | -2% |
+| creature-wide | draft | 16.0 | 15.6 | -2% |
+| creature-wide | high | 12.7 | 14.6 | +14% |
+| creature-wide | ultra | 10.8 | 10.2 | -5% |
+| primitives-library | draft | 22.0 | 21.7 | -1% |
+| primitives-library | high | 8.5 | 16.5 | +94% |
+| primitives-library | ultra | 6.9 | 7.3 | +5% |
+| worldbench-follow | draft | 4.1 | 9.4 | +128% |
+| worldbench-follow | high | 9.3 | 9.2 | -1% |
+| worldbench-follow | ultra | 7.4 | 7.9 | +6% |
+| worldbench-wide | draft | 20.4 | 20.1 | -1% |
+| worldbench-wide | high | 10.2 | 10.1 | -1% |
+| worldbench-wide | ultra | 11.4 | 11.6 | +1% |
+| worldbench-sculpt | draft | 14.9 | 14.0 | -6% |
+| worldbench-sculpt | high | 10.4 | 8.7 | -16% |
+| worldbench-sculpt | ultra | 3.0 | 3.6 | +18% |

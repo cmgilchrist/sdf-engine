@@ -1,20 +1,22 @@
 // Chase demo. A dune heightfield, a long worm and a fleeing animal, all GPU SDF.
-// The worm's spine is the locomotion trail (src/loco.js) with the deformation stack summed on it
-// (src/deform.js, src/anim.js): breath, wave, peristalsis, strike, swallow bulge. The sim
+// The worm's spine is the locomotion trail (engine/motion/loco.js) with the deformation stack summed on it
+// (engine/motion/deform.js, anim.js; chase layers in ./layers.js): breath, wave, peristalsis, strike, swallow bulge. The sim
 // (chase-sim.js) is the same one live play, scrub and offline frames run.
-import { createWorld, quat } from '../../src/world.js';
-import { createTerrain } from '../../src/terrain.js';
-import { createSimCache, followTracker } from '../../src/timeline.js';
-import { WORLDPERF_HELPERS, worldPerfGlsl } from '../../src/worldperf.glsl.js';
-import { SDFKIT_CORE, SDFKIT_BOUNDS, SDFKIT_SPLINE, kitSplinePack } from '../../src/sdfkit.glsl.js';
-import { DEFORM_BREATHE_GLSL, applyDeform, bodyRadius, breathPad01 } from '../../src/deform.js';
-import { chaseLayers } from '../../src/anim.js';
-import { createChaseSim, CHASE_DURATION } from './chase-sim.js';
+import { createWorld, quat } from '../../scene/index.js';
+import { createSimHost } from '../../motion/index.js';
+import { WORLDPERF_HELPERS, worldPerfGlsl } from '../../render/index.js';
+import { SDFKIT_CORE, SDFKIT_BOUNDS, SDFKIT_SPLINE, kitSplinePack } from '../../core/index.js';
+import { DEFORM_BREATHE_GLSL, applyDeform, breathPad01 } from '../../motion/index.js';
+import { bodyRadius } from './body.js';
+import { chaseLayers } from './layers.js';
+import { CHASE_DURATION } from './chase-sim.js';
+import defineChaseSim from './chase.sim.js';
 
-const terrain = createTerrain({
-  name: 'terHeight', size: [384, 384], extent: [-24, -24, 24, 24],
-  base: { type: 'dunes', amp: 0.7, ripple: 0.015, scale: 1.15, y: 0 }, maxSlope: 2.2,
-});
+// The sim (and the heightfield it stamps) comes from the sim definition module; createSimHost runs a copy of it in a Web
+// Worker ahead of the playhead and adopts its snapshots (exact: same code, same steps); without a worker it steps here.
+const simDef = await defineChaseSim();
+const terrain = simDef.terrain;
+const host = await createSimHost({ module: new URL('./chase.sim.js', import.meta.url).href, def: simDef });
 
 const world = createWorld({
   maxObjects: 4,
@@ -29,22 +31,6 @@ const world = createWorld({
 
 const layers = chaseLayers();
 
-const cache = createSimCache({
-  create: (seed, params) => createChaseSim(seed, params, terrain),
-  dt: 1 / 120,
-  keyEvery: 0.5,
-  trackers: {
-    follow: followTracker({
-      of: (sim) => {
-        const h = sim.state.head;
-        const y = Math.max(h.y, h.ground + 0.5);
-        return { pos: [h.x, y + 0.35, h.z], dir: h.dir };
-      },
-      back: 9.2, up: 4.0, side: 3.6, lead: 3.8, lookUp: 0.55, smooth: 0.3,
-      ground: (x, z) => terrain.heightAt(x, z),
-    }),
-  },
-});
 
 const OBJ = /* glsl */ `
 // chCtrl / chAux / chBnd / chCount / chLen / chBreath / chBrW / chBrD / chGape /
@@ -229,7 +215,7 @@ function basis(fwd) {
 
 function onFrame(ctx) {
   const p = ctx.params || {};
-  const frame = cache.at(ctx.t, p.seed | 0, {
+  const frame = host.at(ctx.t, p.seed | 0, {
     targetSpeed: +p.targetSpeed, wormSpeed: +p.wormSpeed, aggression: +p.aggression,
   });
   const s = frame.state;

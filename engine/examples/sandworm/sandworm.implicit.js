@@ -22,15 +22,15 @@
 // lod (0..1): 0 = the exact reference field. 1 = the same surface, cheaper: lower bounds stand in for
 // parts whose surface is provably far (>= every downstream blend radius away), and sub-pixel hide detail
 // (fine crazing, grit) drops out by pixel footprint and in the shadow / AO passes.
-import { PALETTE } from '../../src/palette.glsl.js';
+import { PALETTE } from './palette.js';
 // optional elastic swallow (swallow > 0): GLSL hooks are all behind `swallow > 0.0`
 import { SWALLOW_GLOBALS, SWALLOW_GLSL, swallowParams, swallowUniforms, swallowAnimation, swallowOnFrame } from './swallow.js';
 // optional long worm with a tail + desert surfacing (wormLength / surfacing > 0): hooks behind gLong
-import { SDFKIT_GLSL } from '../../src/sdfkit.glsl.js';
+import { SDFKIT_GLSL } from '../../core/index.js';
 import { LONG_GLSL_DECL, LONG_GLSL, LONG_PARAMS, LONG_UNIFORMS, LONG_ANIMATIONS, onFrameLong } from './longworm.js';
 // optional breathing idle (breathe > 0): hooks behind `breathe > 0.0` in profileR, hideParts, needleLayer, the rim
-// the formulas are the shared deformation-channel layer (src/deform.js); breathe.js is the sandworm wrapper
-import { DEFORM_BREATHE_GLSL } from '../../src/deform.js';
+// the formulas are the shared deformation-channel layer (engine/motion/deform.js); breathe.js is the sandworm wrapper
+import { DEFORM_BREATHE_GLSL } from '../../motion/index.js';
 import { BREATHE_DECL, BREATHE_GLSL, breatheParams, breatheAnimation } from './breathe.js';
 // model performance: bounds, needle-layer culling, footprint fades, shadow / AO proxy (lod > 0.5 only)
 import { PERF_GLSL_FADE, PERF_GLSL_EARLY, PERF_GLSL_LATE } from './perf.js';
@@ -55,7 +55,7 @@ const PAL_SETS = [
     rock: srgb('DUNE_SHADOW'), strata: srgb('DESERT_SAND_RED') },
   // 3 Pale clay: bleached khaki hide, cream needles, pale sand
   { sandstone: srgb('KHAKI'), paleSpine: srgb('MACHINE_CREAM'), throatDark: srgb('MUD_BROWN'), duneSand: srgb('DESERT_SAND_LIGHT'),
-    rock: srgb('OCP_TAN'), strata: srgb('HANGAR_WALL') },
+    rock: srgb('PALE_TAN'), strata: srgb('HANGAR_WALL') },
 ];
 const v3 = (c) => `vec3(${c.map((x) => (Math.round(x * 1e6) / 1e6).toFixed(6)).join(', ')})`;
 const PAL_GLSL = ['sandstone', 'paleSpine', 'throatDark', 'duneSand', 'rock', 'strata'].map((k) =>
@@ -679,7 +679,6 @@ float wormStraight(vec3 p, float tSkip) {
   return unionRound(wormBody(p, tSkip), sp, 0.5 * s);
 }
 
-float gToothId;                         // isTooth on the body's own straight coordinates (material id)
 
 ${BAKE_GLSL}
 // the plinth and the hoodoos (his sculpture() lines as a function, so the baked base can stand in; bake.js bakes these lines)
@@ -732,10 +731,9 @@ float sculpture(vec3 p) {
   vec2 wlb = (gLodE && !gLong && swallow <= 0.0) ? sw_wormFastLB(straightQ) * (foldScale * kBody) : vec2(-1.0);
   if (wlb.x > 8.5 + 2.0 * gFoot && (wlb.y > 8.5 || baseAll - 8.0 >= wlb.x)) wormBent = wlb.x / kBody;
   else wormBent = wormStraight(straightQ, tSkip) * foldScale;
-  if (gLong) { if (gPass == 0) gToothId = isToothW(straightQ); return swF_post(swGround, baseAll, wormBent); }
+  if (gLong) return swF_post(swGround, baseAll, wormBent);
   float wormAbove = max(wormBent, -bq.z);   // only the part above the plinth's underside swells in
   float wormSolid = max(wormAbove * kBody, popBound(p, bodyC, kBody, 185.0));
-  if (gPass == 0) gToothId = isToothW(straightQ);
 
   if (swBkLazy && wormSolid < 8.0 && baseAll < 8.5) baseAll = swBaseExact(pb);   // baked base: the worm/base fillet stays exact
   float sculpt = max(unionRound(baseAll, wormSolid, 8.0), -p.z);
@@ -750,7 +748,6 @@ vec3 sw_his(vec3 p) { return vec3(p.x, -p.z, p.y) * 1000.0; }
 
 vec2 map(vec3 pos) {
   sw_globals();
-  gToothId = 0.0;
 #ifdef ENGINE_QUALITY
   // lod: shadow / AO rays past their first SW_NEAR m see the smooth proxy (perf.js; lighting only, never the hit surface)
   if (gRayKind >= 2 && gRayS >= SW_NEAR && gLodE && !gLong && swallow <= 0.0) return vec2(sw_mapProxy(pos), 1.0);
@@ -760,7 +757,8 @@ vec2 map(vec3 pos) {
   // near-total occlusion everywhere; undo most of that scale so AO darkens real crevices only (lighting only, field unchanged)
   if (gPass == 3) d *= 3.0;
   if (swallow > 0.0 && !gLong) { float dp = swPreyWorld(sw_his(pos)) / 1000.0; if (dp < d) return vec2(dp, 3.0); }   // the prey
-  return vec2(d, gToothId > 0.5 ? 2.0 : 1.0);
+  // (no tooth id: material() reads only the prey id 3, and isToothW() on every primary step cost ~10 pow per step)
+  return vec2(d, 1.0);
 }
 
 ${PERF_GLSL_LATE}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SDF Engine examples</title>
+<style>
+  body { margin: 0; background: #0a0f1a; color: #e9eef5; font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 48px auto; padding: 0 20px; }
+  h1 { font-weight: 600; letter-spacing: .04em; }
+  a { color: #39c6ff; text-decoration: none; } a:hover { text-decoration: underline; }
+  li { margin: 10px 0; } small { color: #8391a6; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SDF Engine</h1>
+  <p>Everything is sphere traced from signed distance fields on the GPU. Use a WebGL2 browser on a discrete GPU.
+    Options: <code>?quality=draft|high|ultra</code>, <code>?view=</code>, any model parameter.</p>
+  <ul>
+    <li><a href="examples/primitives/preview.html">Primitives</a> <small>exact SDF primitives, operators, blends, repetition</small></li>
+    <li><a href="examples/creature/preview.html">Creature</a> <small>locomotion and deformation over terrain</small></li>
+    <li><a href="examples/sandworm/preview.html">Sandworm</a> <small>port of earthtojake's sandworm, breathing, swallow, long body</small></li>
+    <li><a href="examples/chase/preview.html">Chase</a> <small>seedable sim, terrain stamps, animation layers, director camera</small></li>
+    <li><a href="examples/worldbench/preview.html">World bench</a> <small>world-layer performance toggles</small></li>
+  </ul>
+  <p><small>Module map: docs/ENGINE.md in the repository.</small></p>
+</main>
+</body>
+</html>

@@ -1,7 +1,7 @@
 // SDF LIBRARY — a raymarched specimen gallery of exact GLSL signed-distance primitives and operators.
 // 32 specimens on four rows of pedestals (primitives, primitives with bounds, operators, blends + repetition),
-// each one the closed-form field itself (Quilez catalogue formulas, the same ones src/sdf.js implements in JS),
-// sphere-traced directly: no polygonization. Shared kit_* functions (src/sdfkit.glsl.js) are used where the kit
+// each one the closed-form field itself (Quilez catalogue formulas, the same ones engine/core/sdf.js implements in JS),
+// sphere-traced directly: no polygonization. Shared kit_* functions (engine/core/sdfkit.glsl.js) are used where the kit
 // has them; the rest of the catalogue lives here as sdl_*.
 //
 // Layout (metres, Y up): pedestal centres x = (col - 3.5) * 0.62, z = (row - 1.5) * 0.95; specimens float at
@@ -10,7 +10,7 @@
 //
 // map() cost: one pedestal cell per sample (cell lookup + the two nearest neighbour cells as a cheap bound),
 // one specimen inside a bounding box, a floor plane; sceneBounds() clips rays to the slab 0 <= y <= 0.45.
-import { SDFKIT_GLSL } from '../../src/sdfkit.glsl.js';
+import { SDFKIT_GLSL } from '../../core/index.js';
 
 // ---------------------------------------------------------------- specimen table (row-major, 8 per row)
 export const SPECIMENS = [
@@ -163,7 +163,7 @@ float sdl_poly(vec2 p, vec2 v[8], int n) {
 }
 float sdl_extrude(float d2, float z, float h) { vec2 w = vec2(d2, abs(z) - h); return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)); }
 float sdl_extrudeR(float d2, float z, float h, float r) { vec2 w = vec2(d2 + r, abs(z) - h + r); return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - r; }
-// smooth minimum family, k = blend thickness (src/sdf.js normalization: smin(a, a, k) = a - k)
+// smooth minimum family, k = blend thickness (engine/core/sdf.js normalization: smin(a, a, k) = a - k)
 float sdl_sminQuad(float a, float b, float k) { return kit_smin(a, b, 4.0 * k); }
 float sdl_sminCubic(float a, float b, float k) { k *= 6.0; float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * h * k / 6.0; }
 float sdl_sminCirc(float a, float b, float k) { k *= 1.0 / (1.0 - sqrt(0.5)); float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - k * 0.5 * (1.0 + h - sqrt(1.0 - h * (h - 2.0))); }

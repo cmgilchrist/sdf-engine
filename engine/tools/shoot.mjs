@@ -25,19 +25,20 @@ page.on('pageerror', (e) => console.log('  [pageerror]', e.message));
 const tAll = Date.now(); let nOk = 0; const failed = [];
 for (const s of specs) {
   const name = `${s.page}-${s.name}`;
-  const v2 = !!s.dir; // layout: <dir>/preview.html -> <dir>/shots/<name>.png (+ copy in shots/)
+  // layout: <dir>/preview.html -> <dir>/shots/<name>.png (+ copy in shots/)
   if (filter && !name.includes(filter)) continue;
   const q = new URLSearchParams({ shot: s.view || s.name, t: s.t ?? 0, ...(s.spp != null ? { spp: s.spp } : {}), ...(s.q || {}) });
   const t0 = Date.now();
-  const url = v2 ? `http://localhost:${port}/${s.dir}/preview.html?${q}` : `http://localhost:${port}/preview/${s.page}.html?${q}`;
+  const url = `http://localhost:${port}/${s.dir}/preview.html?${q}`;
   let ok = false;
   for (let k = 0; k < 3 && !ok; k++) { try { await page.goto(url, { timeout: 600000 }); ok = true; } catch (e) { console.log('  goto retry', name, e.message.split('\n')[0]); } }
   if (!ok) { console.log('  FAILED', name); failed.push(name); continue; }
   try { await page.waitForFunction(() => window.__labReady === true, null, { timeout: 600000 }); }
   catch (e) { console.log('  timeout', name); failed.push(name); continue; }
   const info = await page.evaluate(() => window.__labInfo || {});
-  if (v2) { fs.mkdirSync(path.join(root, s.dir, 'shots'), { recursive: true }); await page.screenshot({ path: path.join(root, s.dir, 'shots', s.name + '.png') }); fs.copyFileSync(path.join(root, s.dir, 'shots', s.name + '.png'), path.join(root, 'shots', name + '.png')); }
-  else await page.screenshot({ path: path.join(root, 'shots', name + '.png') });
+  fs.mkdirSync(path.join(root, s.dir, 'shots'), { recursive: true });
+  await page.screenshot({ path: path.join(root, s.dir, 'shots', s.name + '.png') });
+  fs.copyFileSync(path.join(root, s.dir, 'shots', s.name + '.png'), path.join(root, 'shots', name + '.png'));
   nOk++;
   console.log(`${name}.png  ${((Date.now() - t0) / 1000).toFixed(1)}s${info.ms != null ? `  (render ${(info.ms / 1000).toFixed(1)}s)` : ''}`, JSON.stringify(info));
 }

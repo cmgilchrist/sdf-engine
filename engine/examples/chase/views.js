@@ -1,6 +1,6 @@
 // Chase cameras. follow sits behind the worm, wide sees the whole hunt, director cuts between them
 // on the sim's own phase times (tunnel wide, emerge into follow, swallow in profile, dive back to wide).
-import { followCam } from '../../src/timeline.js';
+import { followCam } from '../../motion/index.js';
 
 const follow = followCam('follow', { fov: 36 });
 

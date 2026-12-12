@@ -1,10 +1,10 @@
 # World / terrain / timeline API
 
-All of it is GPU SDF raymarching through vendor/implicitjs scene (createSceneRenderer) and preview/raylab.js. Reusable by any asset.
+All of it is GPU SDF raymarching through engine/render (createSceneRenderer) and engine/host/raylab.js. Reusable by any asset.
 
-## 1. World layer — src/world.js + src/world.glsl.js (C) — IMPLEMENTED (test: /tmp/rc/lab/worldtest/)
+## 1. World layer — engine/scene/world.js + engine/scene/world.glsl.js (C) — IMPLEMENTED
 ```js
-import { createWorld, quat } from '../src/world.js';
+import { createWorld, quat } from '../../scene/index.js';
 const world = createWorld({
   maxObjects: 8,                                   // GLSL array size (compile-time, >= objects.length)
   terrain,                                          // createTerrain() result / any { glsl } defining float terrainSDF(vec3 p), or null
@@ -55,9 +55,9 @@ shadowFn: a conservative float proxy for a model's own shadow-proxy hook). All v
   (terrain-dominated scene). SwiftShader wall time on the shared box is within noise (+-30%) for this light scene.
 Material ids: object functions return their own ids; the terrain uses TERRAIN_MAT_ID (default 0.0); no terrain + no hit: -1.
 
-## 4. Terrain heightfield — src/terrain.js + src/terrain.glsl.js (C plumbing; B writes the stamps) — IMPLEMENTED (test: /tmp/rc/lab/terraintest/)
+## 4. Terrain heightfield — engine/terrain/terrain.js + engine/terrain/terrain.glsl.js (C plumbing; B writes the stamps) — IMPLEMENTED
 ```js
-import { createTerrain, mound, furrow, crater, toHalf, fromHalf } from '../src/terrain.js';
+import { createTerrain, mound, furrow, crater, toHalf, fromHalf } from '../../terrain/index.js';
 const terrain = createTerrain({ name: 'terHeight', size: [512, 512], extent: [-20, -20, 20, 20] /* x0 z0 x1 z1 metres */,
                                 base: 'dunes' | { type: 'dunes', amp: 1.5, ripple: 0.03, scale: 1, y: 0 } | null, maxSlope: 1.5 });
 model.scene = terrain.extendScene(model.scene)   // REQUIRED: adds scene.textures2d.terHeight (R16F, linear, clamp) AND
@@ -101,10 +101,10 @@ dirty rows ~0.3 ms; no implicit sync when updating right after a queued draw (0.
 Stamp authors: keep slopes <= maxSlope (measureSlope()); a hard min/max against a base-relative target cuts cliffs into raised
 ground (the 512-grid shows them as texel staircases) — blend with a smooth radial weight like the example kernels.
 
-## 7. Timeline / cameras / live controls — preview/raylab.js + src/timeline.js (C; B provides the sim)
+## 7. Timeline / cameras / live controls — engine/host/raylab.js + engine/motion/timeline.js (C; B provides the sim)
 - Deterministic replay: `createSimCache({ create: (seed, params) => sim, dt: 1/120, keyEvery: 0.5 })` -> `cache.at(t, seed, params)` returns the
   sim advanced to t (restores the nearest keyframe <= t, steps forward with fixed dt; params/seed change clears the cache). The sim contract
-  (B, src/sim.js): `createSim(seed, params)` with `step(dt)`, `snapshot()`, `restore(s)`, `state` (plain object), `t`.
+  (B, engine/motion/sim.js): `createSim(seed, params)` with `step(dt)`, `snapshot()`, `restore(s)`, `state` (plain object), `t`.
   Live play, scrub and offline video frames all call the same `cache.at(t)`, so frame k of a video equals the live frame at t = k/fps.
 - Model hook (exists): `onFrame(ctx)`, ctx = { t, dt, params, sr, shot, setUniform, view } -> the model calls cache.at(ctx.t, ...), writes world /
   terrain state, world.upload(sr), terrain.upload(sr).

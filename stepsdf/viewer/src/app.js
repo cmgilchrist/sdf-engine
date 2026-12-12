@@ -1,13 +1,15 @@
 // STEP-SDF viewer shell: model picker, camera/controls, axes, picking, stats. Rendering is entirely
-// StepSdfScene (fullscreen raymarch, see docs/API.md) — this file adds no three.js meshes or helpers.
+// StepSdfScene (engine/stepsdf, fullscreen raymarch, see docs/API.md) — no three.js meshes or helpers.
+// Data: library root from ?lib=<url> (default /library/ on the viewer server) or a folder the user
+// picks ("Folder…"); nothing is bundled with the viewer.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
-let StepSdfScene;
+let StepSdfScene, filesLibrary, fetchIndex;
 try {
-  ({ StepSdfScene } = await import('./stepsdf.js'));
+  ({ StepSdfScene, filesLibrary, fetchIndex } = await import('../../../engine/stepsdf/index.js'));
 } catch (e) {
   $('error').hidden = false;
   $('errorMsg').textContent = `Renderer module failed to load: ${e && e.message ? e.message : e}`;
@@ -64,15 +66,11 @@ function colorCss(c) {
 let library = [];
 let loadSeq = 0;
 let currentModel = null;
+const libRoot = (params.get('lib') || '/library/').replace(/\/?$/, '/');
+let picked = null; // {entries: Map(id -> source)} when the user opened a local folder
 
-async function fetchLibrary() {
-  try {
-    const r = await fetch('/library/index.json', { cache: 'no-store' });
-    if (!r.ok) return [];
-    const j = await r.json();
-    return Array.isArray(j) ? j : Array.isArray(j.models) ? j.models : [];
-  } catch { return []; }
-}
+const fetchLibrary = () => fetchIndex(libRoot);
+const sourceFor = (id) => (picked ? picked.entries.get(id) : `${libRoot}${encodeURIComponent(id)}/`);
 
 function fillPicker(selectedId) {
   const sel = $('model');
@@ -102,7 +100,7 @@ let showEnclosure = params.get('enclosure') === '1';
 async function loadModel(id, { push = false } = {}) {
   const seq = ++loadSeq;
   currentModel = id;
-  if (push) {
+  if (push && !picked) { // local-folder entries are not addressable by URL
     const p = new URLSearchParams(location.search); p.set('model', id);
     history.pushState({ model: id }, '', `${location.pathname}?${p}`);
   }
@@ -115,7 +113,7 @@ async function loadModel(id, { push = false } = {}) {
   $('title').textContent = '';
   document.title = `${id} · STEP·SDF Viewer`;
   showLoading(true, 0, `Loading ${id}`);
-  const url = `/library/${encodeURIComponent(id)}/`;
+  const url = sourceFor(id);
   let s;
   try {
     s = await StepSdfScene.load(url, { cutaway: !showEnclosure, onProgress: (f) => seq === loadSeq && showLoading(true, f, `Loading ${id}`) });
@@ -123,8 +121,8 @@ async function loadModel(id, { push = false } = {}) {
     if (seq !== loadSeq) return;
     showLoading(false);
     let missing = false;
-    try { missing = !(await fetch(url + 'manifest.json', { method: 'HEAD', cache: 'no-store' })).ok; } catch {}
-    showError(missing ? `library/${id} not found yet — run the converter` : `Failed to load ${id}: ${e && e.message ? e.message : e}`);
+    try { missing = !(await (typeof url === 'function' ? url('manifest.json') : fetch(url + 'manifest.json', { method: 'HEAD', cache: 'no-store' }))).ok; } catch {}
+    showError(missing ? `${id}: no manifest.json in the library — run the converter or pick another folder` : `Failed to load ${id}: ${e && e.message ? e.message : e}`);
     console.error(e);
     return;
   }
@@ -401,7 +399,23 @@ if (!initial) {
 fillPicker(initial);
 requestAnimationFrame(frame);
 if (initial) loadModel(initial);
-else showError('No library entries yet — run the converter (python3 pipeline/step2sdf.py …)');
+else showError('No library entries — open a library folder (Folder…), pass ?lib=<url>, or run the converter (python3 pipeline/step2sdf.py …)');
+
+// "Folder…": pick a library folder (subfolders with manifest.json) or a single entry folder on disk.
+// Files are read locally (blob responses); nothing is uploaded.
+$('folderInput').addEventListener('change', (e) => {
+  const files = [...(e.target.files || [])];
+  if (!files.length) return;
+  const lib = filesLibrary(files);
+  const rootName = (files[0].webkitRelativePath || '').split('/')[0] || 'folder';
+  picked = { entries: new Map(lib.ids.map((id) => [id || rootName, lib.entry(id)])) };
+  library = [...picked.entries.keys()].map((id) => ({ id, displayName: id }));
+  if (!library.length) { showError('The picked folder has no manifest.json (neither itself nor its subfolders)'); return; }
+  fillPicker(library[0].id);
+  loadModel(library[0].id);
+  e.target.value = '';
+});
+$('openFolder').addEventListener('click', () => $('folderInput').click());
 
 // Enclosure toggle (models with manifest.cutaway): reloads the scene with/without the enclosure panels.
 {

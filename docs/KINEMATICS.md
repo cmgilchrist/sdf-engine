@@ -37,7 +37,7 @@ The shader receives one 3x4 transform per link (`uGroupXf`, link <- world). Each
 so moved links keep correct shadows and AO with no rebuild. Deformation layers can wrap the per-link query (a domain
 warp before `shapeSdf`) without changing the data.
 
-## JS API (stepsdf/viewer/src/stepsdf.js, StepSdfScene)
+## JS API (engine/stepsdf, StepSdfScene)
 
 ```js
 const scene = await StepSdfScene.load('/library/arm/');

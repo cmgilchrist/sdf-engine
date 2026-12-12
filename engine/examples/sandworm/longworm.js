@@ -3,7 +3,7 @@
 // LONG WORM: an optional full-length worm with a tail, built from earthtojake's straight
 // worm (wormStraight / hideParts / spines ... in ./sandworm.implicit.js, unchanged) laid along a spline.
 //
-// Every point is mapped to the spine frame (src/sdfkit.glsl.js: kit_splineClosest, rotation-minimising frames):
+// Every point is mapped to the spine frame (engine/core/sdfkit.glsl.js: kit_splineClosest, rotation-minimising frames):
 // u = arc length, (x, y) = offset in the normal plane. His straight-worm coordinates are then
 //   x = along the binormal, y = along the normal (the "outside of the bend" at the head), z = wormLen - (u - uMaw)
 // i.e. z is the arc length measured back from the maw: his head / maw / bend sit at exactly his z, and his radius
@@ -21,7 +21,7 @@
 // Motion (onFrame, deterministic in t and the params): the head steers along a path, every body point sits on the
 // path where the head was (arc length behind it), plus a lateral travelling wave. Uploaded as kitCtrl / kitAux /
 // kitCount (kitSplinePack, his Z-up millimetre frame) + kitBnd (per-chunk tube spheres) + swLong / swLong2.
-import { kitSplinePack } from '../../src/sdfkit.glsl.js';
+import { kitSplinePack } from '../../core/index.js';
 
 const MAXC = 24;
 const PI = Math.PI;

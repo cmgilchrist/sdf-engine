@@ -1,12 +1,12 @@
 // World bench: a chase-like world scene for measuring the world-layer performance systems on the GPU:
-// dune terrain (src/terrain.js) with stamps, a 10 m relief worm and a four-legged target (src/world.js), moving.
+// dune terrain (engine/terrain) with stamps, a 10 m relief worm and a four-legged target (engine/scene), moving.
 // Run-time toggles (params, also ?wperf=0 etc. in the URL) for A/B probes in ONE compiled shader:
-//   wperf   per-ray terrain march (src/worldperf.glsl.js)            1 on / 0 plain terrainSDF stepping
+//   wperf   per-ray terrain march (engine/render/worldperf.glsl.js)            1 on / 0 plain terrainSDF stepping
 //   wlod    footprint LOD on the worm's relief (worldFade)              1 on / 0 full detail at every distance
 //   wshadow shadow proxies (shadowFn -> mapShadow past 2 cm)           1 on / 0 shadows march the full objects
-import { createWorld, quat } from '../../src/world.js';
-import { createTerrain, mound, crater, furrow } from '../../src/terrain.js';
-import { WORLDPERF_HELPERS, worldPerfGlsl } from '../../src/worldperf.glsl.js';
+import { createWorld, quat } from '../../scene/index.js';
+import { createTerrain, mound, crater, furrow } from '../../terrain/index.js';
+import { WORLDPERF_HELPERS, worldPerfGlsl } from '../../render/index.js';
 // the full sandworm sculpture as a static world object (its own lod, baked base and shadow proxy), scaled up 12x
 import sandworm from '../sandworm/sandworm.implicit.js';
 const SW_SCALE = 12;

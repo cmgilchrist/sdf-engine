@@ -40,6 +40,8 @@ uniform vec3 uTrans;
 uniform float uSigma;
 uniform float uMaxRadius;
 uniform float uLowPass;
+uniform float uNear;
+uniform float uNearFade;
 #ifdef PROBE
 // Self-check: instance k writes what this stage computed into pixel k of a small float target.
 uniform int uProbeW;
@@ -54,11 +56,11 @@ vec4 probeCell() {
 #define CULL { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
 #endif
 
-flat out vec3 vConic;
 flat out vec3 vColor;
 flat out float vOpacity;
+flat out float vEdge;
 flat out float vZ;
-out vec2 vPix;
+out vec2 vUv;
 
 vec4 fetchData(int t) {
   int x = t - (t / uTexW) * uTexW;
@@ -136,7 +138,11 @@ void main() {
   float x = dot(rel, right);
   float y = dot(rel, up);
   float z = -dot(rel, back);
-  if (z < 0.05 || opacity < 1.0 / 255.0) CULL
+  // Near clip, then a fade up to uNearFade: the projection below is a linearisation about the
+  // centre, and it is wrong for a gaussian the camera is almost inside.
+  if (z < uNear) CULL
+  opacity *= smoothstep(uNear, uNearFade, z);
+  if (opacity < 1.0 / 255.0) CULL
   vec3 ax = quatRotate(q, vec3(scl.x, 0.0, 0.0)) * uScale;
   vec3 ay = quatRotate(q, vec3(0.0, scl.y, 0.0)) * uScale;
   vec3 az = quatRotate(q, vec3(0.0, 0.0, scl.z)) * uScale;
@@ -153,9 +159,14 @@ void main() {
   float invZ = 1.0 / z;
   float invZ2 = invZ * invZ;
   float j00 = fx * invZ;
-  float j02 = -fx * x * invZ2;
+  // Guard band of the reference rasteriser: the Jacobian is taken no further than 1.3x the frustum.
+  float limX = 1.3 * uAspect * uTanHalfFov;
+  float limY = 1.3 * uTanHalfFov;
+  float jx = clamp(x * invZ, -limX, limX) * z;
+  float jy = clamp(y * invZ, -limY, limY) * z;
+  float j02 = -fx * jx * invZ2;
   float j11 = fx * invZ;
-  float j12 = -fx * y * invZ2;
+  float j12 = -fx * jy * invZ2;
   float r0c0 = j00 * s00 + j02 * s02;
   float r0c1 = j00 * s01 + j02 * s12;
   float r0c2 = j00 * s02 + j02 * s22;
@@ -166,18 +177,29 @@ void main() {
   float c = r1c1 * j11 + r1c2 * j12 + uLowPass;
   float det = a * c - b * b;
   if (det <= 1e-6) CULL
-  float invDet = 1.0 / det;
+  // Eigen-decomposition of the 2D covariance. The quad is laid along the two axes and reaches the
+  // radius where alpha falls to 1/255, so its edge never cuts the gaussian. A footprint over
+  // uMaxRadius has its eigenvalues clamped: it is drawn as a smaller gaussian, not a cropped one.
   float mid = 0.5 * (a + c);
-  float lambda = mid + sqrt(max(0.0, mid * mid - det));
-  float radius = uSigma * sqrt(max(lambda, 0.0));
+  float dev = length(vec2(0.5 * (a - c), b));
+  float l1 = mid + dev;
+  float l2 = max(mid - dev, 0.1);
+  vec2 v1 = abs(b) > 1e-6 * l1 ? normalize(vec2(b, l1 - a)) : (a >= c ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
+  vec2 v2 = vec2(-v1.y, v1.x);
+  float full = sqrt(2.0 * log(255.0 * opacity));
+  float k = min(uSigma, full);
+  float sMax = uMaxRadius / uSigma;
+  float s1 = min(sqrt(l1), sMax);
+  float s2 = min(sqrt(l2), sMax);
+  float radius = k * s1;
   if (radius < 0.2) CULL
-  radius = min(radius, uMaxRadius);
   float px = (x * invZ / (uAspect * uTanHalfFov) * 0.5 + 0.5) * uRes.x;
   float py = (y * invZ / uTanHalfFov * 0.5 + 0.5) * uRes.y;
-  vec2 pix = vec2(px, py) + position.xy * radius;
+  vec2 pix = vec2(px, py) + position.x * k * s1 * v1 + position.y * k * s2 * v2;
   gl_Position = vec4(pix.x / uRes.x * 2.0 - 1.0, pix.y / uRes.y * 2.0 - 1.0, 0.0, 1.0);
-  vPix = position.xy * radius;
-  vConic = vec3(c * invDet, -b * invDet, a * invDet);
+  vUv = position.xy * k;
+  // A preset whose uSigma stops short of the 1/255 radius ramps to zero at its edge instead of stepping.
+  vEdge = k < full ? exp(-0.5 * k * k) : 0.0;
   vOpacity = opacity;
   vZ = z;
   vColor = shade(idx, p3.rgb, normalize(rel));
@@ -203,11 +225,11 @@ uniform float uDepthBias;
 uniform float uDepthSlope;
 uniform float uExposure;
 
-flat in vec3 vConic;
 flat in vec3 vColor;
 flat in float vOpacity;
+flat in float vEdge;
 flat in float vZ;
-in vec2 vPix;
+in vec2 vUv;
 out vec4 fragColor;
 #ifdef PROBE
 flat in vec4 vProbe;
@@ -218,9 +240,8 @@ void main() {
   fragColor = vProbe;
   return;
 #endif
-  float power = -0.5 * (vConic.x * vPix.x * vPix.x + 2.0 * vConic.y * vPix.x * vPix.y + vConic.z * vPix.y * vPix.y);
-  if (power > 0.0) discard;
-  float alpha = vOpacity * exp(power);
+  // vUv is the offset from the centre in standard deviations, so this is exp(-0.5 d^2) exactly.
+  float alpha = vOpacity * max(exp(-0.5 * dot(vUv, vUv)) - vEdge, 0.0) / (1.0 - vEdge);
   if (alpha < 1.0 / 255.0) discard;
   vec2 fc = gl_FragCoord.xy;
   vec2 dp = clamp(fc * uView / uFull, vec2(0.0), uView - 1.0);

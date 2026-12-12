@@ -11,6 +11,9 @@ export function projectSplat({
   camPos, camRight, camUp, camBack,
   tanHalfFov, aspect, res,
   sigma = 3, lowPass = 0.3,
+  // Footprint terms of the vertex shader: opacity sets the quad extent (the radius where alpha is
+  // 1/255, at most sigma), maxRadius clamps the eigenvalues, near / nearFade clip and fade.
+  opacity = 1, maxRadius = Infinity, near = 0.05, nearFade = near,
   // World scale applied after the gaussian's rotation, matching uScale in the vertex shader.
   userScale = [1, 1, 1],
 }) {
@@ -18,7 +21,10 @@ export function projectSplat({
   const x = dot(rel, camRight);
   const y = dot(rel, camUp);
   const z = -dot(rel, camBack);
-  if (!(z > 0.05)) return { ok: false, z };
+  if (!(z > near)) return { ok: false, z };
+  const ft = nearFade > near ? Math.min(1, Math.max(0, (z - near) / (nearFade - near))) : 1;
+  const alpha = opacity * ft * ft * (3 - 2 * ft);
+  if (!(alpha >= 1 / 255)) return { ok: false, z };
   const us = userScale;
   const mul = (v) => [v[0] * us[0], v[1] * us[1], v[2] * us[2]];
   const ax = mul(quat.rotate(rot, [scale[0], 0, 0]));
@@ -35,8 +41,11 @@ export function projectSplat({
   const fx = res[1] / (2 * tanHalfFov);
   const fy = fx;
   const invZ = 1 / z, invZ2 = invZ * invZ;
-  const j00 = fx * invZ, j02 = -fx * x * invZ2;
-  const j11 = fy * invZ, j12 = -fy * y * invZ2;
+  const limX = 1.3 * aspect * tanHalfFov, limY = 1.3 * tanHalfFov;
+  const jx = Math.min(limX, Math.max(-limX, x * invZ)) * z;
+  const jy = Math.min(limY, Math.max(-limY, y * invZ)) * z;
+  const j00 = fx * invZ, j02 = -fx * jx * invZ2;
+  const j11 = fy * invZ, j12 = -fy * jy * invZ2;
   const r0c0 = j00 * s00 + j02 * s02;
   const r0c1 = j00 * s01 + j02 * s12;
   const r0c2 = j00 * s02 + j02 * s22;
@@ -49,14 +58,25 @@ export function projectSplat({
   c += lowPass;
   const det = a * c - b * b;
   if (!(det > 1e-8)) return { ok: false, z };
-  const inv = 1 / det;
   const mid = 0.5 * (a + c);
-  const lambda = mid + Math.sqrt(Math.max(0, mid * mid - det));
-  const radius = sigma * Math.sqrt(Math.max(lambda, 0));
+  const dev = Math.hypot(0.5 * (a - c), b);
+  const l1 = mid + dev, l2 = Math.max(mid - dev, 0.1);
+  let v1 = a >= c ? [1, 0] : [0, 1];
+  if (Math.abs(b) > 1e-6 * l1) { const n = Math.hypot(b, l1 - a); v1 = [b / n, (l1 - a) / n]; }
+  const extent = Math.min(sigma, Math.sqrt(2 * Math.log(255 * alpha)));
+  const sMax = maxRadius / sigma;
+  const s1 = Math.min(Math.sqrt(l1), sMax), s2 = Math.min(Math.sqrt(l2), sMax);
+  const radius = extent * s1;
+  // Covariance after the clamp: same axes, clamped eigenvalues.
+  a = s1 * s1 * v1[0] * v1[0] + s2 * s2 * v1[1] * v1[1];
+  b = (s1 * s1 - s2 * s2) * v1[0] * v1[1];
+  c = s1 * s1 * v1[1] * v1[1] + s2 * s2 * v1[0] * v1[0];
+  const inv = 1 / (a * c - b * b);
   const px = (x * invZ / (aspect * tanHalfFov) * 0.5 + 0.5) * res[0];
   const py = (y * invZ / tanHalfFov * 0.5 + 0.5) * res[1];
   return {
-    ok: true, z, radius, center: [px, py],
+    ok: true, z, radius, center: [px, py], alpha, extent,
+    axis: v1, sigmaPx: [s1, s2],
     cov: [a, b, c],
     conic: [c * inv, -b * inv, a * inv],
   };

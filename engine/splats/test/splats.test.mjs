@@ -195,6 +195,24 @@ function plyAscii(vals) {
   const behind = projectSplat({ ...cam, pos: [0, 0, 1], scale: [0.1, 0.1, 0.1] });
   ok(nearPlane.ok === false && nearPlane.z <= 0.05 && behind.ok === false && behind.z <= 0.05,
     `project z<=0.05 rejected (z ${nearPlane.z}, ${behind.z})`);
+  // Footprint: a clamped splat keeps a gaussian (eigenvalues clamped), and the quad reaches alpha 1/255.
+  const big = projectSplat({ ...cam, sigma: 3.33, scale: [2, 0.5, 0.5], maxRadius: 40 });
+  const sMax = 40 / 3.33;
+  ok(big.ok && near(big.sigmaPx[0], sMax, 1e-9) && near(big.sigmaPx[1], sMax, 1e-9) && big.radius <= 40 + 1e-9 &&
+    near(big.cov[0], sMax * sMax, 1e-6) && near(big.conic[0], 1 / (sMax * sMax), 1e-9),
+    `project clamps the covariance, not the quad (sigma px [${big.sigmaPx}], radius ${big.radius})`);
+  const edge = (r) => r.alpha * Math.exp(-0.5 * r.extent * r.extent);
+  const faint = projectSplat({ ...cam, sigma: 3.33, scale: [0.1, 0.1, 0.1], opacity: 0.2 });
+  const solid = projectSplat({ ...cam, sigma: 3.33, scale: [0.1, 0.1, 0.1], opacity: 1 });
+  ok(near(edge(faint), 1 / 255, 1e-9) && faint.extent < solid.extent && edge(solid) <= 1 / 255 + 1e-4,
+    `quad edge alpha ${edge(faint)} / ${edge(solid)} ≈ 1/255 (extent ${faint.extent}, ${solid.extent})`);
+  const tilt = projectSplat({ ...cam, scale: [0.3, 0.03, 0.03], rot: [0, 0, Math.sin(0.4), Math.cos(0.4)] });
+  const [ux, uy] = tilt.axis, l1 = tilt.sigmaPx[0] ** 2;
+  ok(near(tilt.cov[0] * ux + tilt.cov[1] * uy, l1 * ux, 1e-6 * l1) && near(tilt.cov[1] * ux + tilt.cov[2] * uy, l1 * uy, 1e-6 * l1) && Math.abs(ux) > 0.1 && Math.abs(uy) > 0.1,
+    `project major axis [${tilt.axis}] is an eigenvector of the covariance`);
+  const fadeAt = (z) => projectSplat({ ...cam, pos: [0, 0, -z], scale: [0.01, 0.01, 0.01], near: 0.2, nearFade: 0.6 });
+  ok(fadeAt(0.19).ok === false && near(fadeAt(0.4).alpha, 0.5, 1e-9) && fadeAt(0.6).alpha === 1 && fadeAt(0.21).ok === false,
+    `near fade: clipped at 0.19, alpha ${fadeAt(0.4).alpha} at 0.4, ${fadeAt(0.6).alpha} at 0.6`);
 }
 
 // 7. depth sort front-to-back

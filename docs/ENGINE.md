@@ -17,7 +17,7 @@ engine/
   stepsdf/      STEP-to-SDF runtime (converted libraries)        index.js
   host/         viewer shell (raylab): UI, camera, HUD, shots    index.js
   tools/        serve, shoot, video, gpu-probe, gate
-  examples/     sandworm, chase, creature, primitives, worldbench
+  examples/     sandworm, chase, wormkit, creature, primitives, worldbench
   vendor/implicitjs/   upstream implicit.js (MIT): GLSL library, parameters, animation
 stepsdf/        STEP converter pipeline (Python) and the STEP viewer app
 ```
@@ -99,7 +99,7 @@ sandworm tones to `BASE_COLORS`.
 `createTerrain({ name, size, extent, base, ... })` is an analytic base (dunes, hills) plus an R16F displacement
 grid. Stamps (`mound`, `furrow`, `crater`, `splash`, or a custom kernel) write into the grid, and only the changed
 rows and column spans are re-uploaded. `terrainGlsl` emits `terrainSDF` with a slope bound, so the per-ray march
-never steps through a crest.
+never steps through a crest. The dunes base takes `ripples: 'curved'` (two phase-warped wavelengths, weaker on steep faces) besides the default straight ripples.
 
 ## motion
 
@@ -109,10 +109,10 @@ never steps through a crest.
 | `createSim(seed, params, { init, step })` | deterministic fixed-step sim with `snapshot / restore` |
 | `steerSeek / steerFlee / steerArrive`, `integrateHeading`, `approach` | steering |
 | `createTrail`, `spineHeight`, `headingDir` | locomotion: head-history trail followed by arc length (no foot sliding), plus a depth channel |
-| `applyDeform`, `breath*`, `DEFORM_BREATHE_GLSL`, `createBulgeChain` | additive deformation channels on the path frame: breathing (driven by an exertion signal), wave, peristalsis, bulge, strike |
+| `applyDeform`, `breath*`, `DEFORM_BREATHE_GLSL`, `createBulgeChain` | additive deformation channels on the path frame: breathing (driven by an exertion signal), wave, peristalsis, bulge, strike (`profile: 'quintic'` rears from `from` to a flat lip) |
 | `createLayerStack`, `breathLayer`, `ingestLayer` | animation layer stack with weights. `ingestLayer` is the generic "ingest + travelling bulge" |
 | `createSimCache`, `createTimeline` | keyframe snapshot cache (scrub costs at most `keyEvery` steps), play / pause / scrub clock |
-| `followTracker`, `followCam`, `wideCam` | camera rigs that read the sim frame |
+| `followTracker`, `followCam`, `wideCam` | camera rigs that read the sim frame (`of()` may return a world `look` point) |
 | `createSimHost` | the same sim in a Web Worker (`sim.worker.js`), with a local fallback. `host.at(t, seed, params)` |
 | `hashValue` | deterministic snapshot fingerprints (determinism tests) |
 
@@ -152,7 +152,8 @@ Each example is `preview.html` + `preview.js` (a `createRayLab` call), `views.js
 | `primitives/` | `sdf.implicit.js` | gallery of exact primitives, operators, smooth blends, repetition (core) |
 | `creature/` | `creature.model.js` | serpent on locomotion + deformation over terrain (motion, terrain, scene world) |
 | `sandworm/` | `sandworm.implicit.js` (+ `breathe.js`, `swallow.js`, `longworm.js`, `perf.js`, `bake.js`, `palette.js`) | port of earthtojake's sandworm.gsl, plus a long body, an elastic swallow, breathing, LOD and a baked base (see NOTICE) |
-| `chase/` | `chase.implicit.js`, `chase-sim.js`, `layers.js`, `body.js` | the worm hunts a fleeing animal: seedable sim, terrain stamps, anim layer stack, director camera |
+| `chase/` | `chase.implicit.js`, `chase-sim.js` + `chase.sim.js` (sim host definition), `layers.js`, `prey.glsl.js`, `views.js`, `media/chase.mp4` | the worm hunts a fleeing animal over curved-ripple dunes: seedable sim on the Web Worker sim host, terrain stamps, anim layer stack, follow / wide / director cameras; the worm is the detailed worm kit |
+| `wormkit/` | `wormkit.js`, `wormkit.glsl.js`, `wormkit.maw.glsl.js` (+ `README.md`) | reusable character kit (creature-specific, so not in core): one spline spine carrying ring strata, thousands of shingled plates and a maw with tooth and needle rings, all by domain repetition with footprint LOD and per-ray segment culling. Pages: `preview.html` (bench), `mawtest/` (the maw alone), `live/` (the chase in its follow rig over `?t0=&t1=`, for `tools/gpu-probe.mjs`) |
 | `worldbench/` | `worldbench.model.js` | world-layer performance bench with run-time A/B toggles (`wperf`, `wlod`, `wshadow`) |
 
 ## Tools (`engine/tools`)

@@ -143,7 +143,7 @@ function spring(x, v, goal, omega, dt) {
 }
 
 // Follow camera: behind the subject along its (horizontal) heading, raised, looking a little ahead of it.
-// of(sim) -> { pos: [x,y,z], dir: [x,y,z] }; back / up / side in metres, lead = look-ahead (m), smooth = spring time constant (s).
+// of(sim) -> { pos: [x,y,z], dir: [x,y,z], look?: [x,y,z] }; back / up / side in metres, lead = look-ahead (m), smooth = spring time constant (s).
 export function followTracker({ of, back = 5, up = 1.8, side = 0, lead = 1.5, lookUp = 0.4, smooth = 0.6, ground = null } = {}) {
   const omega = 2 / Math.max(1e-3, smooth);
   const goal = (sim) => {
@@ -152,7 +152,8 @@ export function followTracker({ of, back = 5, up = 1.8, side = 0, lead = 1.5, lo
     const right = [-d[2], 0, d[0]];
     let pos = v3.add(v3.add(v3.sub(s.pos, v3.mul(d, back)), [0, up, 0]), v3.mul(right, side));
     if (ground) pos[1] = Math.max(pos[1], ground(pos[0], pos[2]) + 0.3);   // keep the camera above the terrain
-    const target = v3.add(v3.add(s.pos, v3.mul(d, lead)), [0, lookUp, 0]);
+    // of() may return look: a world point. Otherwise look ahead of the subject.
+    const target = s.look ? s.look.slice(0, 3) : v3.add(v3.add(s.pos, v3.mul(d, lead)), [0, lookUp, 0]);
     return { pos, target };
   };
   return {

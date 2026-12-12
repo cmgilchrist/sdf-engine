@@ -1,5 +1,7 @@
 // Chase example: the worm's scalar animation channels, as one layer stack on the generic engine/motion/anim.js layers
 // (breathLayer, ingestLayer = the swallow bulge) plus the chase-specific wave / peristalsis / strike layers.
+// Spine positions are still applyDeform's job; this is the blend the uniforms are filled from, so the swallow, the strike
+// and the breath are weights and not separate code paths.
 import { createLayerStack, breathLayer, ingestLayer } from '../../motion/index.js';
 
 /**
@@ -8,6 +10,7 @@ import { createLayerStack, breathLayer, ingestLayer } from '../../motion/index.j
  */
 export function chaseLayers() {
   const stack = createLayerStack();
+  // idle breath is always on; exertion scales depth and rate inside the sim
   breathLayer(stack, 'breathe', 1);
   stack.add('wave', (ctx, w) => {
     const s = ctx.sim;
@@ -23,8 +26,9 @@ export function chaseLayers() {
   stack.add('strike', (ctx, w) => {
     const s = ctx.sim;
     ctx.out.lift = w * (s.strikeLift || 0);
-    ctx.out.gape = (ctx.out.gape || 0.32) + w * Math.max(0, (s.gape || 0.32) - 0.32);
+    ctx.out.gape = w * (s.gape ?? 0.12);   // the sim owns the gape (including the swallow)
   }, 1);
-  ingestLayer(stack, { name: 'swallow', isOpen: (s) => s.phase === 'swallow', open: 0.42, openBase: 0.2, center: 0.9, width: 0.14 });
+  // the swallow bulge; the mouth stays where the sim's gape puts it (isOpen never forces it open)
+  ingestLayer(stack, { name: 'swallow', center: 0.9, width: 0.09 });
   return stack;
 }

@@ -144,7 +144,9 @@ Ultra adds 2 bounces, 160 steps per bounce ray and a per-path clamp of 16. `sr.p
 - **Moving**: one deterministic sample per internal pixel (no per-frame noise) at an adaptive internal scale. With timer
   queries the scale is predicted from the GPU cost per full-resolution frame to fit 85% of `1000 / targetFps` (about 14 ms
   at 60 fps). It drops at once above 115% of that budget and climbs in steps of up to 0.1 while the predicted cost of the
-  next step fits, up to 1 (full device pixel ratio). Without timer queries it uses the frame interval. The hit epsilon
+  next step fits, up to 1 (full device pixel ratio). The measured cost is capped by 0.9 x the median of the last moving frame intervals at the
+  current scale / area, so a timer that reads more than the whole frame interval (seen with a saturated queue) cannot
+  push the scale down. Without timer queries it uses the frame interval. The hit epsilon
   scales with the internal scale so silhouettes do not change while it adapts.
 - **Temporal accumulation (TAA / TAAU)** of moving frames, on by default (`opts.taa`, `sr.taa = false` turns it off and
   restores plain upscaled single samples). Each moving frame jitters its sample by a Halton (2, 3) sub-pixel offset (a
@@ -171,5 +173,16 @@ Ultra adds 2 bounces, 160 steps per bounce ray and a per-path clamp of 16. `sr.p
   reads "Running on <GPU>: set Chrome to the NVIDIA GPU in Windows Graphics settings". `sr.gpuMs` is the smoothed accumulation-pass time from
   `EXT_disjoint_timer_query_webgl2`, or null without the extension. `sr.frameMs` is the smoothed CPU frame interval.
   `sr.sampleMs` is the estimated cost of one full-resolution still sample. `sr.strips` is the current strip count.
+- **Benchmark / debug knobs** (none of them change shots or the default live image):
+  - `sr.pinScale = 0.75` fixes the internal scale of moving frames (adaptive scaling off); `null` restores it.
+  - `sr.sync()` waits until the GPU finished all queued work (one-pixel read of the canvas).
+  - `sr.debug.epsExp` (default 1) is the exponent of the internal scale applied to the moving hit epsilon.
+  - `sr.debugReadAccum()` returns the last accumulation target's internal viewport as floats `{ w, h, data }` (RGBA, rows
+    bottom-up; with `ENGINE_COUNT` the counts of `map()` calls).
+  - `opts.defines` (or `?engdefs=NAME,NAME` in the page URL when `opts.defines` is not given) adds GLSL defines to every
+    quality's program. `?engdefs=ENGINE_COUNT` is equivalent to `globalThis.__ENGINE_COUNT = true`.
+    `?relax=` overrides `scene.relax` when `opts.relax` is not given.
+  - `engine/tools/gpu-probe.mjs` runs a bench phase on renderers with `sr.pinScale` (scales 1 / 0.75 / 0.5, TAA on and
+    off; `NOBENCH=1` skips it).
 - **Tone mapping**: `sr.setTonemap('aces'|'neutral')`. The default is ACES fitted. `neutral` is Khronos PBR Neutral,
   which the GSL viewer uses.

@@ -74,3 +74,24 @@ Result: fps unchanged (within 2 %); quality score up on primitives (FLIP -59 %),
 ## Round 2
 Tried: shell-level hit refinement (+ relaxed steps), half-vector Fresnel variants for the hybrid shading, regional slope bounds for the terrain march, exact maw skip for the sandworm body. None passed: either the image changed on some scene without being better everywhere, or the RTX showed no gain (maw skip: within 1 % on turntable, maw and swallow at every preset). Gain under 3 % fps and under 1 % quality: first round below the stop threshold.
 
+
+## Round 3: final chase adopted, worm speed
+- Chase: the final chase (worm kit, new dunes with curved ripples, follow rig with look point, quintic strike, sim-driven gape) now lives in engine/examples/chase and engine/examples/wormkit. Generic parts went to the engine as options with old defaults: dunes `ripples: 'curved'`, strike `profile: 'quintic'`, follow tracker `look`. Box gate vs the live lab: 8/8 chase scenes 0.000 / 0.000; all other scenes 0.000 / 0.000 vs round 2. Sim determinism test passes.
+- Env.fillSpec: per-model weight of the round-1 fill specular (default 1). On the chase, whose fill light stands in for sky bounce, the lobe scored slightly worse against the path tracer (FLIP +3-5 % on all 8 chase views), so the chase sets 0 and keeps the live look; primitives keep the round-1 gain.
+- Kept: worm material lookup bounded by the head radius instead of searching every segment (pixel-identical); ray-to-segment-sphere reject before the exact ray/capsule mask test (pixel-identical).
+- Rejected on the RTX: best-first segment build (0-12 % slower), point-query segment mask (1-3 % slower), Newton reuse, lazy angle and packed maw uniforms (within 1 %).
+
+RTX, High, 1920x1080 native, no adaptive scaling (ms per sample of a 16-spp still, min of 5; lower is better):
+
+| chase view | before | after | change |
+|---|---|---|---|
+| follow t12 | 32.2 | 31.0 | -4 % |
+| follow t14 | 35.6 | 34.0 | -5 % |
+| wide t3 | 19.2 | 19.4 | +1 % (noise) |
+| wide t15 | 57.6 | 54.5 | -5 % |
+| director t9 | 30.4 | 29.0 | -5 % |
+| director t13 (open maw) | 97.4 | 85.6 | -12 % |
+| director t15 | 31.5 | 30.1 | -5 % |
+
+Live follow rig through breach, chase and strike (t 8-20), accumulation pass GPU ms at native 1080p, two runs each: before 15.0-19.1 ms (mean 16.2, 52-67 fps GPU ceiling); after 13.9-17.7 ms (mean 14.9, 57-72 fps). Mean frame now fits the 16.6 ms budget; the worst strike frames still peak just above it.
+

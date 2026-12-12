@@ -158,7 +158,7 @@ vec3 engineRender(vec3 ro, vec3 rd, Env e) {
   if (max(e.fillColor.r, max(e.fillColor.g, e.fillColor.b)) > 0.0) {
     vec3 fl = normalize(e.fillDir);
     lin += e.fillColor * max(dot(nb, fl), 0.0) * occ;
-    specFill = e.fillColor * engineSpecLight(nb, v, fl, F0, m.roughness) * occ;
+    specFill = e.fillColor * e.fillSpec * engineSpecLight(nb, v, fl, F0, m.roughness) * occ;
   }
   vec3 col = m.albedo * kd * lin;
   // subsurface: back-lit translucency

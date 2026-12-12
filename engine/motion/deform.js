@@ -91,7 +91,8 @@ function smooth(t) { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t)
  *   wave:    { amp, k, phase }                    lateral (horizontal) sine
  *   peristalsis: { amp, k, phase }                small travelling radius wave
  *   bulge:   { center, width, amp } | { nodes }   travelling bulge (gaussian along arc, or a createBulgeChain)
- *   strike:  { lift, gape, dir:[x,0,z] }          rear-up of the front, then the lunge
+ *   strike:  { lift, gape, dir:[x,0,z], lunge?, profile?, from? }  rear-up toward the head, then the lunge
+ *            profile 'smooth' (default: smoothstep over arc 0.62..0.92) | 'quintic' (from `from`, default 0.22, to the head, flat at the lip)
  * Returns the same array, mutated. Also returns nothing; reads ctx only.
  */
 export function applyDeform(points, ctx) {
@@ -141,7 +142,15 @@ export function applyDeform(points, ctx) {
       p.z += tx[i] * wave.amp * s;
     }
     if (strike && strike.lift) {
-      const k = smooth(Math.min(1, Math.max(0, (arc - 0.62) / 0.3)));
+      let k;
+      if (strike.profile === 'quintic') {
+        // Quintic from strike.from (default 0.22) to the head, flat at the lip, so a collar near the head is not creased.
+        const a0 = strike.from != null ? strike.from : 0.22;
+        const u = Math.min(1, Math.max(0, (arc - a0) / (1 - a0)));
+        k = u * u * u * (u * (u * 6 - 15) + 10);
+      } else {
+        k = smooth(Math.min(1, Math.max(0, (arc - 0.62) / 0.3)));
+      }
       p.y += strike.lift * k;
       if (strike.dir) {
         const fwd = strike.lunge != null ? strike.lunge : 0.08;

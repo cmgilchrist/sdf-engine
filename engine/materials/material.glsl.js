@@ -8,7 +8,8 @@ struct Mat { vec3 albedo; float roughness; float metal; float spec; float sss; v
 struct Env { vec3 sunDir; vec3 sunColor; vec3 skyColor; vec3 bounceColor; vec3 fogColor; float fogDensity; float fogHeight; float fogFalloff;
              float sunScatter; float exposure; float shadowSoftness; float grain; float vignette; float rim;
              float sunAngle;      // angular radius of the sun disc (radians); <= 0: derived from shadowSoftness (0.5 / k)
-             vec3 fillDir; vec3 fillColor; };   // optional second (fill) light, off when fillColor is 0
+             vec3 fillDir; vec3 fillColor;      // optional second (fill) light, off when fillColor is 0
+             float fillSpec; };                // fill-light specular weight in draft/high (1 = GGX lobe like the path tracer, 0 = diffuse only)
 `;
 
 // engineDefaultEnv(): the default lighting environment (models override it in environment(inout Env)); engineSky().
@@ -23,7 +24,7 @@ Env engineDefaultEnv() {
   e.fogDensity = 0.0; e.fogHeight = 0.0; e.fogFalloff = 0.1;
   e.sunScatter = 0.5; e.exposure = uExposure; e.shadowSoftness = 12.0;
   e.grain = 0.035; e.vignette = 0.25; e.rim = 0.3;
-  e.sunAngle = 0.0; e.fillDir = vec3(-0.6, 0.3, 0.75); e.fillColor = vec3(0.0);
+  e.sunAngle = 0.0; e.fillDir = vec3(-0.6, 0.3, 0.75); e.fillColor = vec3(0.0); e.fillSpec = 1.0;
   return e;
 }
 

@@ -12,7 +12,9 @@
 //   textures2d, taa / taaFeedback / taaFeedbackAnim (settable), taaMs, ... }
 // opts: quality, tonemap, maxSamples, targetFps, movingBudgetMs, minScale/maxScale/resScale (override the preset),
 //   epsScale, stillDelayMs, stillBudgetMs, maxStrips, baseUrl (resolves relative scene.textures3d files),
-//   taa (default true), taaFeedback (0.9), taaFeedbackAnim (0.75)
+//   taa (default true), taaFeedback (0.9), taaFeedbackAnim (0.75), relax, defines ({ NAME: value } extra GLSL defines)
+// page URL overrides when the matching opt is not given: ?relax=, ?engdefs=NAME,NAME (extra defines, e.g. ENGINE_COUNT)
+// benchmark / debug: sr.pinScale (fixed moving scale, null = adaptive), sr.sync(), sr.debug.epsExp, sr.debugReadAccum()
 // presetInfo = { quality, moving, steps, shadowSteps, aoTaps, eps, scale, resScale, minScale, maxScale, internal: {w, h},
 //   spp, maxSamples, strips, taa, feedback, [secSteps, bounces, fireflyClamp when the path tracer draws] } (currently effective values)
 // Accumulates jittered (Halton 2,3) samples into ping-pong half-float targets while nothing changes;
@@ -56,7 +58,13 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
   const gpuInfo = detectGpuInfo(gl);
 
   const bounds = sm.bounds || { min: [-50, -50, -50], max: [50, 50, 50] };
-  const base = buildSceneFragmentShader(sm, { defines: SCENE_QUALITY_PRESETS.high.defines });
+  // page URL (debug / A-B switches, only when the matching opts are not given): ?engdefs=NAME,NAME, ?relax=
+  const urlQ = (() => { try { return new URLSearchParams(globalThis.location?.search || ""); } catch { return new URLSearchParams(); } })();
+  const extraDefines = { ...(opts.defines || {}) };
+  if (!opts.defines && urlQ.get("engdefs")) for (const k of urlQ.get("engdefs").split(",")) if (/^[A-Za-z_]\w*$/.test(k)) extraDefines[k] = 1;
+  const presetDefines = (q) => ({ ...SCENE_QUALITY_PRESETS[q].defines, ...extraDefines });
+  const engineCount = () => !!(globalThis.__ENGINE_COUNT || extraDefines.ENGINE_COUNT);
+  const base = buildSceneFragmentShader(sm, { defines: presetDefines("high") });
   // explicit preset budgets; the model's scene.maxSteps / shadowSteps cap every preset number (see SCENE_QUALITY_PRESETS)
   const capSteps = Math.max(16, Math.round(Number(sc.maxSteps) || 192));
   const capShadow = Math.max(8, Math.round(Number(sc.shadowSteps) || 64));
@@ -89,7 +97,7 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
     uFireflyClamp: { value: 16 },
     // over-relaxation omega, clamped to [1, 2]: engineMarchStep's step-back (Keinert) lands at t_prev + w(2 - w) prevR,
     // which steps backwards (false hits behind the start) for w > 2. No model sets relax > 2 (default 1.25).
-    uRelax: { value: Math.min(2, Math.max(1, Number(opts.relax ?? sc.relax) || 1.25)) },
+    uRelax: { value: Math.min(2, Math.max(1, Number(opts.relax ?? urlQ.get("relax") ?? sc.relax) || 1.25)) },
     uEpsScale: { value: 0.75 },
     uShadowProxyStart: { value: Math.max(0, Number(sc.shadowProxyStart) || 0) },
   };
@@ -161,7 +169,7 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
   let compileLive = false;     // the queue starts with the first render() (shot mode never compiles in the background)
   function program(q) {
     if (!programs[q]) {
-      const built = q === "high" ? base : buildSceneFragmentShader(sm, { defines: SCENE_QUALITY_PRESETS[q].defines });
+      const built = q === "high" ? base : buildSceneFragmentShader(sm, { defines: presetDefines(q) });
       const mat = new THREE.RawShaderMaterial({
         name: `scene:${sm.name}:${q}`, glslVersion: THREE.GLSL3, vertexShader: SCENE_VERTEX_SHADER, fragmentShader: built.source,
         uniforms, depthTest: false, depthWrite: false,
@@ -349,12 +357,14 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
       fireflyClamp: P.fireflyClamp ?? 16,
     };
   }
+  // debug / A-B knobs (sr.debug): epsExp = exponent of the internal scale applied to the moving hit epsilon (1 = linear)
+  const debug = { epsExp: 1 };
   function applyBudget(mov) {
     const b = budget(quality, mov);
     // the hit epsilon is in pixel footprints of the INTERNAL resolution: at a reduced moving scale it is scaled down so it
     // stays the same size on screen (otherwise the silhouette of an under-estimating field fattens and breathes as the
     // adaptive scale changes)
-    uniforms.uEpsScale.value = b.eps * (mov ? Math.max(scale, 0.25) : 1);
+    uniforms.uEpsScale.value = b.eps * (mov ? Math.pow(Math.max(scale, 0.25), debug.epsExp) : 1);
     uniforms.uMaxSteps.value = b.steps;
     uniforms.uShadowSteps.value = b.shadowSteps;
     uniforms.uSecSteps.value = b.secSteps;
@@ -420,7 +430,7 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
   function setScale(s) {
     const { lo, hi } = scaleRange();
     s = Math.min(hi, Math.max(lo, Math.round(s * 20) / 20));
-    if (s !== scale) { scale = s; resetAccumulation(); }
+    if (s !== scale) { scale = s; resetAccumulation(); mvDt.length = 0; }
   }
 
   // ---- adaptive internal resolution while moving.
@@ -432,16 +442,20 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
   // oscillating. Frame-interval fallback (no timer queries): the interval is vsync-bound, so it only shows that a frame
   // was too slow; a slow run (median of the last 3 moving intervals > 1.2 x target) predicts the scale the same way and
   // sets a ceiling just under the scale that was too slow; on-time frames probe upward +0.05 every 300 ms up to that
-  // ceiling, which itself relaxes by 0.05 every 2 s.
+  // ceiling, which itself relaxes by 0.05 every 2 s. sr.pinScale (benchmarks) fixes the scale and turns this off.
   const dtHist = [];
   let lastMovingArea = 1, prevMoving = false, holdFrames = 0;
   let ceil = 1, ceilT = 0, probeT = 0;
+  const mvDt = [];          // recent moving frame intervals at the current scale (timer path: an upper bound of the cost)
+  let pinnedScale = null;   // sr.pinScale: fixed moving scale, null = adaptive
   function adaptScale(now, dt) {
+    if (pinnedScale != null) { if (scale !== pinnedScale) { scale = pinnedScale; resetAccumulation(); } return; }
     const { lo, hi } = scaleRange();
     const target = 1000 / targetFps;
     if (holdFrames > 0) holdFrames--;
-    const cost = movingCost[movingProg()];
+    let cost = movingCost[movingProg()];
     if (!prevMoving) {
+      mvDt.length = 0;
       // motion (re)starts: jump straight to the predicted scale
       dtHist.length = 0;
       if (cost != null) setScale(Math.sqrt(budgetMs() / cost));
@@ -450,8 +464,17 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
       return;
     }
     if (tq) {
+      if (dt > 0 && dt < 250) { mvDt.push(dt); if (mvDt.length > 5) mvDt.shift(); }
       if (cost == null || !costFresh || holdFrames > 0) return;
       costFresh = false;
+      // the timer can read far more than the pass takes (seen on ANGLE/Vulkan with a saturated queue: more than the whole
+      // frame interval): a moving frame's interval bounds its accumulation time, so the full-resolution cost is at most
+      // 0.9 x median interval / area (TAA, display and UI included: an upper bound). Vsync-bound intervals (GPU idle part
+      // of the frame) leave the timer value in charge.
+      if (mvDt.length >= 3) {
+        const med = [...mvDt].sort((a, c) => a - c)[mvDt.length >> 1];
+        cost = Math.min(cost, (med * 0.9) / Math.max(lastMovingArea, 0.01));
+      }
       const b = budgetMs();
       const want = Math.min(hi, Math.max(lo, Math.sqrt(b / cost)));
       // down at once when the frame costs more than 115% of the budget; up (+0.1 at most per decision, on the 0.05 grid)
@@ -609,7 +632,7 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
     dispUniforms.uUvScale.value.set(w / fullSize.x, h / fullSize.y);
     dispUniforms.uUvMax.value.set((w - 0.5) / fullSize.x, (h - 0.5) / fullSize.y);
     dispUniforms.uOutRes.value.copy(fullSize);
-    dispUniforms.uGrainSeed.value = globalThis.__ENGINE_COUNT ? -1e9 : grainSeed;   // debug counter: raw display
+    dispUniforms.uGrainSeed.value = engineCount() ? -1e9 : grainSeed;   // debug counter: raw display
     const ac = renderer.autoClear;
     renderer.autoClear = false;
     const keep = mesh.material;
@@ -867,6 +890,19 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
     get passMs() { return { ...passMs }; },
     get passTimers() { return passTimers; },
     set passTimers(v) { passTimers = !!v; timers.maxPending = passTimers ? 14 : 6; },
+    // benchmarks: a fixed internal scale for moving frames (null = adaptive)
+    get pinScale() { return pinnedScale; },
+    set pinScale(v) { pinnedScale = v == null ? null : Math.min(1, Math.max(0.1, +v || 1)); },
+    debug,
+    // benchmarks: wait until the GPU finished all queued work (one-pixel read of the canvas)
+    sync() { renderer.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); },
+    // debug: the last accumulation target's internal viewport as floats (RGBA, rows bottom-up; ENGINE_COUNT: map() calls)
+    debugReadAccum() {
+      const w = Math.max(1, Math.round(fullSize.x * readScale)), h = Math.max(1, Math.round(fullSize.y * readScale));
+      const half = new Uint16Array(w * h * 4);
+      renderer.readRenderTargetPixels(rtRead, 0, 0, w, h, half);
+      return { w, h, data: Float32Array.from(half, (x) => THREE.DataUtils.fromHalfFloat(x)) };
+    },
     get presetInfo() {
       const mov = moving;
       const prog = mov ? movingProg() : quality;

@@ -18,7 +18,9 @@ const f = (x) => { const s = (+x).toPrecision(9); return /[.eE]/.test(s) ? s : `
 // ---------------------------------------------------------------- procedural bases
 // 'dunes': warped, skewed long dunes (crest asymmetry), a crossing secondary set and wind ripples. Range [-ripple, amp + ripple].
 // Max slope about 0.21 * amp / scale + 4.9 * ripple / scale (amp 1.5, ripple 0.03: ~0.46).
-export const DUNES_DEFAULT = Object.freeze({ type: 'dunes', amp: 1.5, ripple: 0.03, scale: 1, y: 0 });
+// ripples: 'straight' (default: one sine) | 'curved' (two wavelengths, phase-warped, weaker on steep faces; amplitude
+// about 0.55 x ripple, max slope about 0.21 * amp / scale + 2.1 * ripple / scale).
+export const DUNES_DEFAULT = Object.freeze({ type: 'dunes', amp: 1.5, ripple: 0.03, scale: 1, y: 0, ripples: 'straight' });
 
 export function normalizeBase(base) {
   if (!base) return null;
@@ -42,8 +44,9 @@ export function baseSlopeBound(B) {
   const s1x = 0.19 * (1 + wx), s1z = 0.06 + 0.19 * wz;                  // |ds1/dx|, |ds1/dz|
   const s2x = 0.07 + 0.2 * wx, s2z = 0.11 + 0.2 * wz;
   const d1 = 0.65 * 2 * 0.5 * 1.45, d2 = 0.35 * 0.5;                    // max |d(0.65 d1^2)/ds1|, |d(0.35 d2)/ds2|
-  const gx = a * (d1 * s1x + d2 * s2x) + r * (4.7 + 0.8 * wx);
-  const gz = a * (d1 * s1z + d2 * s2z) + r * (1.6 + 0.8 * wz);
+  const curved = B.ripples === 'curved';
+  const gx = a * (d1 * s1x + d2 * s2x) + r * (curved ? 2.10 : 4.7 + 0.8 * wx);
+  const gz = a * (d1 * s1z + d2 * s2z) + r * (curved ? 1.20 : 1.6 + 0.8 * wz);
   return Math.hypot(gx, gz) / sc;
 }
 // bound on |second derivative| of terrainBase. Ripple: ripple * |grad(4.7 x + 1.6 z + 0.8 w)|^2, that gradient
@@ -52,13 +55,14 @@ export function baseSlopeBound(B) {
 export function baseCurvBound(B) {
   if (!B) return 0;
   const sc = Math.abs(B.scale) || 1;
-  return (Math.abs(B.ripple) * 5.2 * 5.2 + Math.abs(B.amp) * 0.2) / (sc * sc);
+  const k = B.ripples === 'curved' ? 4.5 : 5.2;   // curved: |grad| of the faster ripple ~ 4.5 (its amplitude is 0.55 x)
+  return (Math.abs(B.ripple) * k * k + Math.abs(B.amp) * 0.2) / (sc * sc);
 }
 
 // JS twin of the GLSL terrainBase (keep the two in step)
 export function baseHeightFn(B) {
   if (!B) return () => 0;
-  const { amp, ripple, y } = B, is = 1 / B.scale, sin = Math.sin;
+  const { amp, ripple, y } = B, is = 1 / B.scale, sin = Math.sin, curved = B.ripples === 'curved';
   return (x, z) => {
     x *= is; z *= is;
     const w = 2.6 * sin(0.071 * x + 0.9) + 3.1 * sin(0.053 * z - 0.4);
@@ -66,7 +70,14 @@ export function baseHeightFn(B) {
     const d1 = 0.5 + 0.5 * sin(s1 + 0.45 * sin(s1));
     const s2 = 0.11 * z - 0.07 * x + 1.3 + 0.2 * w;
     const d2 = 0.5 + 0.5 * sin(s2);
-    return y + amp * (0.65 * d1 * d1 + 0.35 * d2) + ripple * sin(4.7 * x + 1.6 * z + 0.8 * w);
+    if (!curved) return y + amp * (0.65 * d1 * d1 + 0.35 * d2) + ripple * sin(4.7 * x + 1.6 * z + 0.8 * w);
+    const ph1 = s1 + 0.45 * sin(s1);
+    const steep = Math.abs(Math.cos(ph1));
+    const ampK = 0.55 * (0.28 + 0.72 * (1 - steep)); // smaller than the ripple param, weaker on the steep face
+    const warpA = 2.4 * sin(0.31 * x + 0.22 * z + 0.6) + 1.6 * sin(-0.18 * x + 0.27 * z + 2.1);
+    const warpB = 1.7 * sin(0.23 * x - 0.19 * z + 1.3) + 1.1 * sin(0.11 * z + 0.4);
+    const rip = ampK * (0.68 * sin(2.15 * x + 1.25 * z + warpA + 0.35 * w) + 0.32 * sin(3.55 * x - 0.85 * z + warpB));
+    return y + amp * (0.65 * d1 * d1 + 0.35 * d2) + ripple * rip;
   };
 }
 
@@ -80,7 +91,14 @@ function baseGlsl(B) {
   float d1 = 0.5 + 0.5 * sin(s1 + 0.45 * sin(s1));
   float s2 = 0.11 * z - 0.07 * x + 1.3 + 0.2 * w;
   float d2 = 0.5 + 0.5 * sin(s2);
-  return ${f(B.y)} + ${f(B.amp)} * (0.65 * d1 * d1 + 0.35 * d2) + ${f(B.ripple)} * sin(4.7 * x + 1.6 * z + 0.8 * w);
+${B.ripples === 'curved' ? `  float ph1 = s1 + 0.45 * sin(s1);
+  float steep = abs(cos(ph1));
+  float ampK = 0.55 * (0.28 + 0.72 * (1.0 - steep));
+  float warpA = 2.4 * sin(0.31 * x + 0.22 * z + 0.6) + 1.6 * sin(-0.18 * x + 0.27 * z + 2.1);
+  float warpB = 1.7 * sin(0.23 * x - 0.19 * z + 1.3) + 1.1 * sin(0.11 * z + 0.4);
+  float rip = ampK * (0.68 * sin(2.15 * x + 1.25 * z + warpA + 0.35 * w) + 0.32 * sin(3.55 * x - 0.85 * z + warpB));
+  return ${f(B.y)} + ${f(B.amp)} * (0.65 * d1 * d1 + 0.35 * d2) + ${f(B.ripple)} * rip;`
+  : `  return ${f(B.y)} + ${f(B.amp)} * (0.65 * d1 * d1 + 0.35 * d2) + ${f(B.ripple)} * sin(4.7 * x + 1.6 * z + 0.8 * w);`}
 }`;
 }
 

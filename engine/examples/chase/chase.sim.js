@@ -10,7 +10,7 @@ export default async function defineChaseSim({ chaseModule = null } = {}) {
   const create = chaseModule ? (await import(chaseModule)).createChaseSim : createChaseSim;
   const terrain = createTerrain({
     name: 'terHeight', size: [384, 384], extent: [-24, -24, 24, 24],
-    base: { type: 'dunes', amp: 0.7, ripple: 0.015, scale: 1.15, y: 0 }, maxSlope: 2.2,
+    base: { type: 'dunes', amp: 1.05, ripple: 0.028, scale: 1.45, y: 0, ripples: 'curved' }, maxSlope: 4.2,
   });
   return {
     dt: 1 / 120,
@@ -21,10 +21,21 @@ export default async function defineChaseSim({ chaseModule = null } = {}) {
       follow: followTracker({
         of: (sim) => {
           const h = sim.state.head;
-          const y = Math.max(h.y, h.ground + 0.5);
-          return { pos: [h.x, y + 0.35, h.z], dir: h.dir };
+          const tg = sim.state.target;
+          const y = Math.max(h.y, (h.ground || 0) + 1.1);
+          const pos = [h.x, y, h.z];
+          const phase = sim.state.phase;
+          const d = h.dir || [1, 0, 0];
+          let look;
+          if (tg && !tg.hide && (phase === 'chase' || phase === 'emerge' || phase === 'strike')) {
+            const k = phase === 'strike' ? 0.35 : 0.55;
+            look = [h.x + (tg.x - h.x) * k, y * 0.55 + 0.7, h.z + (tg.z - h.z) * k];
+          } else {
+            look = [h.x + d[0] * 5, (h.ground || 0) + 1.4, h.z + d[2] * 5];
+          }
+          return { pos, dir: d, look };
         },
-        back: 9.2, up: 4.0, side: 3.6, lead: 3.8, lookUp: 0.55, smooth: 0.3,
+        back: 7, up: 4.2, side: 14, lead: 4, lookUp: 1.1, smooth: 0.32,
         ground: (x, z) => terrain.heightAt(x, z),
       }),
     },

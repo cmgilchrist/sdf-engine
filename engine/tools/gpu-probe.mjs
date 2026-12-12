@@ -7,6 +7,7 @@
 // per preset and phase. Starts its own static server unless PORT points at a running one.
 // Per-pass GPU ms (the renderer's timer queries, ?passms=1 -> window.__labPassMs) are averaged per phase into passMs and printed
 // as a second table (PASSMS=0 turns them off).
+// Bench (renderers with sr.pinScale / sr.sync, NOBENCH=1 skips it): moving frames at pinned internal scales, TAA on / off.
 // Usage: node tools/gpu-probe.mjs [path=/examples/sandworm/preview.html] [seconds=8]
 // Env: W, H (viewport, default 1920x1080), PRESETS (draft,high,ultra), VIEW (turntable), OUT (probe), HEADED=1 (visible
 //      window; recommended on Windows laptops), CHROME (executable; default: installed Google Chrome), PORT (existing server),
@@ -108,6 +109,49 @@ async function dragFor(ms) {
   await page.mouse.up();
 }
 
+// Bench: per config, rafMs = drawn-frame interval over 1.5 s of continuous moving frames (vsync off: GPU-bound
+// throughput), syncMs = wall time per frame of 12 back-to-back sr.render() calls with a GPU sync at both ends
+// (accumulation + TAA resolve + display, no compositing), gpuMs / taaMs = the timer queries over the same frames.
+// A timer that reads more than syncMs is measuring something other than the pass.
+const BENCH = [[1, true], [0.75, true], [0.5, true], [1, false], [0.75, false], [0.5, false]];
+async function bench(q) {
+  const rows = [];
+  for (const [s, taa] of BENCH) {
+    const r = await page.evaluate(async ({ s, taa }) => {
+      const l = window.__rayLab, sr = l.sr;
+      if (!('pinScale' in sr) || typeof sr.sync !== 'function') return null;
+      const taa0 = sr.taa;
+      sr.taa = taa; sr.pinScale = s;
+      const raf = () => new Promise((r) => requestAnimationFrame(r));
+      let t = performance.now();
+      while (performance.now() - t < 600) { sr.markChanged(); await raf(); }   // settle at the pinned scale
+      const g = [], ta = [];
+      const d0 = l.drawn, t0 = performance.now();
+      while (performance.now() - t0 < 1500) {
+        sr.markChanged(); await raf();
+        if (Number.isFinite(sr.gpuMs)) g.push(sr.gpuMs);
+        if (taa && Number.isFinite(sr.taaMs)) ta.push(sr.taaMs);
+      }
+      const frames = l.drawn - d0, span = performance.now() - t0;
+      sr.sync();
+      const tb = performance.now();
+      for (let i = 0; i < 12; i++) { sr.markChanged(); sr.render(); }
+      sr.sync();
+      const syncMs = (performance.now() - tb) / 12;
+      const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+      const sz = sr.internalSize;
+      sr.pinScale = null; sr.taa = taa0;
+      return { scale: s, taa, res: `${sz.w}x${sz.h}`, frames, rafMs: span / Math.max(frames, 1), syncMs, gpuMs: mean(g), taaMs: mean(ta) };
+    }, { s, taa });
+    if (!r) return rows;   // renderer without pinScale / sync
+    const f2 = (x) => (x == null ? null : +x.toFixed(2));
+    rows.push({ preset: q, ...r, rafMs: f2(r.rafMs), syncMs: f2(r.syncMs), gpuMs: f2(r.gpuMs), taaMs: f2(r.taaMs) });
+    console.log(`  bench ${q} scale ${s} taa ${taa}: raf ${f2(r.rafMs)} ms, sync ${f2(r.syncMs)} ms, timer accum ${f2(r.gpuMs)} ms, taa ${f2(r.taaMs)} ms`);
+  }
+  return rows;
+}
+const benchRows = [];
+
 const shot = (f) => page.screenshot({ path: path.join(out, f), timeout: 120000 }).catch((e) => console.log(`  screenshot ${f} failed: ${e.message.split('\n')[0]}`));
 const results = [];
 let gpuName = '', banner = null;
@@ -137,6 +181,7 @@ for (const q of presets) {
   await page.evaluate(() => { const l = window.__rayLab; l.loop(); });
   const orbitAnim = await measure('orbit+anim', secs, dragFor);
   await page.evaluate(() => window.__rayLab.pause());
+  if (!process.env.NOBENCH) benchRows.push(...await bench(q).catch((e) => { console.log(`  bench failed: ${e.message.split('\n')[0]}`); return []; }));
   for (const r of [still, orbit, orbitAnim]) results.push({ preset: q, firstS, compileS, ...r });
   const hud = await page.evaluate(() => document.querySelector('.rl-hud')?.textContent || '');
   console.log(`  HUD: ${hud.replace(/\n/g, ' | ')}`);
@@ -146,17 +191,21 @@ srv?.close();
 
 const cols = [['preset', 7], ['firstS', 7], ['compileS', 9], ['phase', 11], ['fps', 7], ['fpsP5', 7], ['ms', 7], ['gpuMs', 7], ['gpuFps', 7], ['res', 11], ['scaleMin', 9], ['scaleMean', 10], ['sppEnd', 7], ['t16', 6], ['t64', 6]];
 const line = (o) => cols.map(([k, w]) => String(o[k] ?? '-').padEnd(w)).join(' ');
+const colsB = [['preset', 7], ['scale', 6], ['taa', 6], ['res', 11], ['frames', 7], ['rafMs', 7], ['syncMs', 7], ['gpuMs', 7], ['taaMs', 7]];
+const lineB = (o) => colsB.map(([k, w]) => String(o[k] ?? '-').padEnd(w)).join(' ');
 const table = [
   `GPU: ${gpuName}${banner ? '  [slow-GPU banner shown]' : ''}`,
-  `page: ${p}?view=${view}  viewport ${W}x${H}  ${secs}s per phase  (firstS = s from navigation to first frames, compileS = program compile s; fps = frames drawn / s, gpuFps = 1000 / mean GPU ms (the GPU-bound ceiling); fpsP5 = 1 / p95 frame time; t16/t64 = s to 16/64 spp)`,
+  `page: ${p}${p.includes('?') ? '&' : '?'}view=${view}  viewport ${W}x${H}  ${secs}s per phase  (firstS = s from navigation to first frames, compileS = program compile s; fps = frames drawn / s, gpuFps = 1000 / mean GPU ms (the GPU-bound ceiling); fpsP5 = 1 / p95 frame time; t16/t64 = s to 16/64 spp)`,
   line(Object.fromEntries(cols.map(([k]) => [k, k]))),
   ...results.map(line),
+  ...(benchRows.length ? ['', 'bench (pinned moving scale; rafMs = drawn-frame interval, syncMs = GPU-synced wall ms per frame incl. TAA + display; gpuMs / taaMs = timer queries)',
+    lineB(Object.fromEntries(colsB.map(([k]) => [k, k]))), ...benchRows.map(lineB)] : []),
 ].join('\n');
 const passKeys = [...new Set(results.flatMap((r) => Object.keys(r.passMs || {})))];
 const passTable = passKeys.length ? ['', 'per-pass GPU ms (timer queries, mean over the phase)',
   ['preset'.padEnd(7), 'phase'.padEnd(11), ...passKeys.map((k) => k.padEnd(9))].join(' '),
   ...results.filter((r) => r.passMs).map((r) => [String(r.preset).padEnd(7), String(r.phase).padEnd(11), ...passKeys.map((k) => String(r.passMs[k] ?? '-').padEnd(9))].join(' '))].join('\n') : '';
 console.log('\n' + table + passTable);
-fs.writeFileSync(path.join(out, 'probe.json'), JSON.stringify({ gpu: gpuName, banner, page: p, view, W, H, secs, results }, null, 2));
+fs.writeFileSync(path.join(out, 'probe.json'), JSON.stringify({ gpu: gpuName, banner, page: p, view, W, H, secs, results, bench: benchRows }, null, 2));
 fs.writeFileSync(path.join(out, 'probe-table.txt'), table + passTable + '\n');
 console.log(`\n-> ${path.join(out, 'probe-table.txt')}`);

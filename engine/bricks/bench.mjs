@@ -43,6 +43,7 @@ try {
     const evalV = evalOf[demo];
     if (evalV == null) { console.error(`unknown demo ${demo}`); process.exitCode = 1; continue; }
     const means = [];
+    let stats = null;
     const rows = [];
     for (let r = 0; r < runs; r++) {
       const page = await browser.newPage({ viewport: { width: W, height: H } });
@@ -54,7 +55,7 @@ try {
       await page.goto(url, { timeout: 180000, waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => window.__bench && window.__bench.frames > 0, null, { timeout: 300000 });
       const bench = await page.evaluate(() => window.__bench);
-      const stats = await page.evaluate(() => window.__brickStats || null);
+      stats = await page.evaluate(() => window.__brickStats || null);
       means.push(bench.gpuMsMean);
       rows.push(bench);
       console.error(`  ${demo} ${preset} run ${r + 1}: mean ${bench.gpuMsMean.toFixed(2)} ms  p95 ${bench.gpuMsP95.toFixed(2)}  fps ${bench.fps.toFixed(1)}  (${bench.source}, ${bench.frames} frames)`);

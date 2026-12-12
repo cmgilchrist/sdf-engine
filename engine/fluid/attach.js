@@ -20,11 +20,14 @@ export function attachFluid(THREE, renderer, sr, fluid, opts = {}) {
   set('uFlBMax', new THREE.Vector3(...info.bounds[1]));
   set('uFlN', new THREE.Vector3(...info.grid));
   set('uFlCN', new THREE.Vector3(...info.coarseGrid));
-  set('uFlGrid', new THREE.Vector4(info.cell, info.tilesX, info.coarseTilesX, opts.iso ?? 0.2));
+  set('uFlGrid', new THREE.Vector4(info.cell, info.tilesX, info.coarseTilesX, opts.iso ?? info.iso ?? 0.2));
   // render volume (finer than the simulation grid): nodes, cell / tilesX / atlas size
   const v = info.volume;
   set('uFlVN', new THREE.Vector3(...v.grid));
   set('uFlVGrid', new THREE.Vector4(v.cell, v.tilesX, v.atlas[0], v.atlas[1]));
+  // distance field of the particle liquid (shadow rays): nodes, cell / tilesX / margin
+  set('uFlDN', new THREE.Vector3(...info.dist.grid));
+  set('uFlDGrid', new THREE.Vector4(info.dist.cell, info.dist.tilesX, info.dist.margin, 0));
   set('uFlHfRect', new THREE.Vector4(...(hf ? hf.rect : [0, 0, 1, 1])));
   set('uFlHfInfo', new THREE.Vector4(hf ? hf.cell : 1, hf ? hf.minDepth : 1, hf ? 1 : 0, opts.splashSpeed ?? 0.9));
   set('uFlFilmInfo', new THREE.Vector4(info.film ? info.film.max : 1, info.film ? 1 : 0, 0.22, 0.8));
@@ -35,10 +38,10 @@ export function attachFluid(THREE, renderer, sr, fluid, opts = {}) {
   set('uWatAbsorb', new THREE.Vector3(0.45, 0.09, 0.06));
   set('uWatAlbedo', new THREE.Vector3(1, 1, 1));
   set('uWatFoamColor', new THREE.Vector3(1, 1, 1));
-  for (const k of ['uFlVol', 'uFlCoarse', 'uFlHf', 'uFlFilm']) set(k, null);
+  for (const k of ['uFlVol', 'uFlCoarse', 'uFlDist', 'uFlHf', 'uFlFilm']) set(k, null);
   function textures() {
     const t = fluid.textures;
-    u.uFlVol.value = ext(t.volume); u.uFlCoarse.value = ext(t.coarse);
+    u.uFlVol.value = ext(t.volume); u.uFlCoarse.value = ext(t.coarse); u.uFlDist.value = ext(t.dist);
     u.uFlHf.value = ext(t.height ?? t.coarse); u.uFlFilm.value = ext(t.film ?? t.volume);
   }
   function setWater(w = {}) {

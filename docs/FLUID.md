@@ -22,7 +22,7 @@ machine pose (engine/kinematics) -> collider uniforms + nozzle emitters (coolant
   deposits: particles that settled -> heightfield source / film source (point scatter)
   heightfield: N x [ pipe fluxes -> depth ]  (+ deposits, + film run-off, - drains)
   film: advect along the SDF tangent plane, sources, run-off, drying
-  render volume: splat particles -> smooth -> coarse occupancy
+  render volume: splat particles -> smooth (+ film sheet) -> distance field (shadows) -> coarse occupancy
 scene program (engine/render): map() march -> shading (film in material()) -> atmosphere(): liquid march + engine/water
 ```
 
@@ -142,11 +142,23 @@ the bulk scattering coefficient. Metals stay metals.
   half-weight copies displaced along +-velocity (a cheap anisotropic kernel: fast jets and drops become streaks), then
   a 3x3x3 tent filter evens out the particle bumps. The liquid surface is the iso-surface `rho* = iso` (0.2; a
   metaball-style field, kernel sigma about 0.9 render cells). Isolated particles splat 2.5x heavier so a single
-  droplet still crosses the iso level (a sphere of about half a render cell radius). An occupancy atlas of blocks of
+  droplet still crosses the iso level (a sphere of about half a render cell radius; the boost is 2.5 x the particles
+  per render cell, so a drop keeps its size when the particle count changes). An occupancy atlas of blocks of
   4 grid cells (block maximum, then dilated by one block) lets rays skip empty blocks; inside occupied blocks the
   march steps a fraction of a render cell and bisects the crossing. Normals are the field's gradient over 1.25 render
   cells.
-- Pool: the heightfield surface above the opaque hit, with terrain steps excluded from the filtered slope.
+- Film sheet (`opts.sheet`, default 0.45 cell): where the film is thick (above ~25 % of its cap) or particle liquid
+  runs along the surface, the smooth pass adds a density layer that crosses the iso level `sheet x thickness / cap`
+  above the surface. It needs no scene-field evaluation: the film atlas stores each band node's distance weight (g).
+  "Runs along the surface" is the film's flow cover (atlas channel b, MLS-MPM only): the particle mass at the
+  surface point (more than a lone drop within ~1.5 cells), spread along the surface and held for `film.cover` (0.3 s),
+  so the gaps between the clumps of a steady flow close while a single splash loses its cover again.
+  The layer adds to the particles' density, so liquid running over a part is one continuous sheet with the
+  particle clumps as ripples; separate blobs remain at the fringes of the flow and in the air.
+- Pool: the heightfield surface above the opaque hit, with terrain steps excluded from the filtered slope. Depth and
+  impact speed are read through a ~5-column filter (9 bilinear taps on one terrain level), so a layer near the minimum
+  depth has one clean outline; such a layer lies flat and carries no foam (a wet sheen), ripples and foam fade in with
+  depth. Particles land in the pool as a 5x5 tent of columns.
 - `engine/water` then shades the nearest liquid hit: exact dielectric Fresnel, a reflection ray, a soft sun-shadow ray
   and a refraction ray marched against the scene SDF (one loop, one extra `map()` call site), Beer-Lambert absorption over the thickness
   behind the surface, a scattered veil with the single-scatter albedo (the milky emulsion mode is a large scattering
@@ -155,8 +167,12 @@ the bulk scattering coefficient. Metals stay metals.
   paint), a little extra whiteness from the aeration mask, GGX glints of the sun and the fill light. It returns premultiplied colour and opacity
   through the engine's existing `atmosphere()` hook, so no engine file changed.
 - Shadows cast by the liquid: the scene's optional `mapShadow()` takes the min of its own field and
-  `fluidShadowDist(p)` (a conservative step bound from the occupancy atlas and the density), so jets and splashes
-  shadow the part and the table through the engine's normal soft-shadow and AO rays. The liquid darkens itself where
+  `fluidShadowDist(p)`, so jets and splashes shadow the part and the table through the engine's normal soft-shadow
+  and AO rays. The distance comes from two filtered fields and no per-cell decision: a distance transform of the
+  particle density (`fluid.textures.dist`: nodes 2 cells apart, separable squared-distance passes, 8 nodes far, read
+  trilinearly, minus a one-node margin) and, within ~2 render cells of the liquid, the density itself as a pseudo
+  distance. (The engine's penumbra is `min(distance / t)` along the ray: a bound that is small in a whole occupancy
+  block, as before pass 3, prints the block as a dark square.) The film sheet casts no shadow. The liquid darkens itself where
   it folds (density just outside the surface along the normal).
 
 `Water` parameters (`engine/water/index.js` `WATER_PRESETS`, `COOLANT_FLUIDS[..].water`):
@@ -192,8 +208,8 @@ the bulk scattering coefficient. Metals stay metals.
 | preset | cell | grid (demo box) | particle budget | substeps | render volume | heightfield cell | PBF iterations |
 |---|---|---|---|---|---|---|---|
 | draft | 10 mm | 65 x 49 x 49 | 16 k (8 per cell) | 4 | 5 mm, 129 x 97 x 97 | 4 mm | 2 |
-| high | 6.4 mm | 101 x 76 x 76 | 65 k (8 per cell) | 6 | 3.2 mm, 201 x 151 x 151 | 2.5 mm | 2 |
-| ultra | 5 mm | 129 x 97 x 97 | 131 k (8 per cell) | 8 | 2.5 mm, 257 x 193 x 193 | 2 mm | 3 |
+| high | 6.4 mm | 101 x 76 x 76 | 131 k (16 per cell) | 6 | 3.2 mm, 201 x 151 x 151 | 2.5 mm | 2 |
+| ultra | 5 mm | 129 x 97 x 97 | 262 k (16 per cell) | 8 | 2.5 mm, 257 x 193 x 193 | 2 mm | 3 |
 
 Render side (GLSL defines, per engine quality): `FLUID_STEPS` (64 draft / 128), `WATER_STEPS` (20 / 40 / 80 scene-ray
 steps), `WATER_REFRACT` (draft: straight-through transparency instead of a refraction ray), `WATER_SHADOW` (draft: off),
@@ -236,7 +252,8 @@ node fluid/test/parity.mjs <main engine dir>   # existing scenes build byte-iden
   need a rebake per frame). Liquid on top of moving parts is film, not pool.
 - Film resolution is the grid cell (smoothed over ~2 cells); rivulets narrower than that are not resolved.
 - No surface tension, no air phase; foam is a shading mask from spray density and speed.
-- The particle liquid casts shadows; pools and film do not. The liquid is not seen in the opaque scene's own
+- The particle liquid casts shadows; pools, film and the film sheet do not. The sheet is a rendering layer of the
+  film (its height is a look parameter, not simulated volume). The liquid is not seen in the opaque scene's own
   reflections or in ultra's bounce rays, and reflections seen in the liquid show the scene without the liquid.
 - Refraction uses a slab approximation for the exit interface.
 - Volume is conserved approximately (deposits are exact; film run-off and splash births are rate matched).

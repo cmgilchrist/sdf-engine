@@ -46,6 +46,9 @@ export function baseSlopeBound(B) {
   const gz = a * (d1 * s1z + d2 * s2z) + r * (1.6 + 0.8 * wz);
   return Math.hypot(gx, gz) / sc;
 }
+// bound on |second derivative| of terrainBase. Ripple: ripple * |grad(4.7 x + 1.6 z + 0.8 w)|^2, that gradient
+// <= hypot(4.7 + 0.8 wx, 1.6 + 0.8 wz) ~ 5.15 -> 5.2 (w's own curvature adds < 0.02); sampled max 26.5 vs 5.2^2 = 27.
+// Amp: the dune terms' |d2/ds2| times |grad s|^2 is ~0.15; 0.2 with margin (sampled max 0.06).
 export function baseCurvBound(B) {
   if (!B) return 0;
   const sc = Math.abs(B.scale) || 1;

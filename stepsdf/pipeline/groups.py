@@ -171,6 +171,8 @@ def _faces_along(solid, o, d):
             a_ = s.Cylinder().Axis() if t == GeomAbs_Cylinder else s.Cone().Axis()
             pa = np.array([a_.Location().X(), a_.Location().Y(), a_.Location().Z()])
             da = np.array([a_.Direction().X(), a_.Direction().Y(), a_.Direction().Z()])
+            # _same_line tolerances: angular 1e-6 on |da x d| (sine of the angle between the unit
+            # directions), distance 1e-3 mm from the face's axis point to the line (o, d)
             coax = _same_line(pa, da if np.dot(da, d) > 0 else -da, o, d, 1e-6, 1e-3)
             r = float(rad.max())
         out.append(dict(type=t, lo=float(ax.min()), hi=float(ax.max()), rmax=float(rad.max()),

@@ -146,7 +146,8 @@ export function createChaseSim(seed, params = {}, terrain) {
       const p = ctx.params;
       const wormSpeed = Math.min(12, Math.max(2, +p.wormSpeed || 7.6));
       const targetSpeed = Math.min(8, Math.max(1, +p.targetSpeed || 3.5));
-      const aggression = Math.min(1, Math.max(0, +p.aggression ?? 0.8));
+      const ag = +p.aggression;   // a missing / non-numeric param falls back to 0.8 (the page's default), never NaN
+      const aggression = Math.min(1, Math.max(0, Number.isFinite(ag) ? ag : 0.8));
       state.wormSpeed = wormSpeed;
       const t = state.t + dt;
       const worm = state.worm, tgt = state.tgt;

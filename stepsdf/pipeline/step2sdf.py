@@ -577,6 +577,9 @@ def main():
             total_b = sum(nb.values())
             if total_b <= max_bricks:
                 break
+            if _round == 3:                           # no rebuild left: keep hs == the built grids' h
+                log(f"grid: {total_b} bricks still > atlas limit {max_bricks} after {_round + 1} rounds")
+                break
             # measured correction: coarsen the shapes holding the most bricks (bricks ~ 1/h^2)
             order = sorted(nb, key=lambda k: -nb[k])
             sel, acc = [], 0

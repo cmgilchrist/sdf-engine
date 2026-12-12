@@ -49,5 +49,8 @@ float engineSunAngle(Env e) { return e.sunAngle > 0.0 ? e.sunAngle : 0.5 / max(e
 
 export const HIT_STATE_GLSL = /* glsl */ `
 float gHitT = 1e9;   // primary hit distance (1e9 on a miss), read by the optional atmosphere() pass
+#ifdef ENGINE_COUNT
+vec4 gCnt = vec4(0.0);   // debug: map() evals of this sample (x primary incl. refinement, y shadow, z other)
+#endif
 
 `;

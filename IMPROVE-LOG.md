@@ -50,4 +50,27 @@ Closed loop: measure every scene on the RTX laptop GPU (frame time per pass, fps
 | worldbench-wide | ultra | 11.4 | 11.6 | +1% |
 | worldbench-sculpt | draft | 14.9 | 14.0 | -6% |
 | worldbench-sculpt | high | 10.4 | 8.7 | -16% |
-| worldbench-sculpt | ultra | 3.0 | 3.6 | +18% |
+| worldbench-sculpt | ultra | 3.0 | 3.6 | +18% |- Commit: a9fcf06 (refactor).
+
+## Round 1
+Measured on the RTX per change (A/B in one browser, 1920x1080, 16 spp, min of 5-7 reps) and scored against a 256-sample path-traced reference (FLIP, SSIM).
+
+Kept:
+- High/draft shading: the fill light now gets the same GGX specular lobe the path tracer gives it. Only scenes with a fill light change (primitives). Primitives vs the path-traced reference, RTX: High FLIP 0.180 -> 0.074 (-59 %), SSIM 0.824 -> 0.891; Draft FLIP 0.188 -> 0.089; moving frames FLIP 0.184 -> 0.084. Every other scene is pixel-identical. Speed unchanged.
+- Debug map()-evaluation counter (off by default, no shader change when off).
+- Code/comment audit (24 items): chase aggression default (`+p.aggression ?? 0.8` gave NaN, so the default never applied; now a finite check with default 0.8), mesh-pipeline atlas loop stops after its last rebuild round instead of rescaling with nothing left to rebuild, unreachable camera nudge and a stub evaluator removed, adaptive-resolution, crater, worm-offset, terrain-curvature, lattice and kinematics comments corrected to match the code.
+- New tool engine/tools/ab-bench.mjs (the A/B throughput and quality-capture tool used here).
+
+Measured and rejected (the box's evaluation counters predicted gains that the RTX did not show):
+- Sandworm per-pixel hoisting, rim-chunk skip, Voronoi seed reuse, needle table: 0 % to 30 % slower on the RTX (register pressure from new global arrays).
+- Spline coefficients in uniform arrays: chase 3-4x slower (dynamically indexed uniform arrays on ANGLE Vulkan).
+- Material evaluation inside the march loop: chase High 30 % slower.
+- Lit-side shadow-ray exit: 72 % fewer shadow evaluations on the box, no RTX gain on High, draft slower.
+- Removing the unused terrain-clearance branch: draft world scenes 30-50 % slower at identical pixels (kept, with a comment).
+- Hit refinement and over-relaxation-aware steps: changed the image without being better on every scene.
+
+Result: fps unchanged (within 2 %); quality score up on primitives (FLIP -59 %), unchanged elsewhere.
+
+## Round 2
+Tried: shell-level hit refinement (+ relaxed steps), half-vector Fresnel variants for the hybrid shading, regional slope bounds for the terrain march, exact maw skip for the sandworm body. None passed: either the image changed on some scene without being better everywhere, or the RTX showed no gain (maw skip: within 1 % on turntable, maw and swallow at every preset). Gain under 3 % fps and under 1 % quality: first round below the stop threshold.
+

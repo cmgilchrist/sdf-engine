@@ -1,7 +1,10 @@
 // Program-text pin: the assembled shaders must not change silently. History:
 //   pre-refactor renderer (byte-identical after the move): draft 57c0e9faa123dc35, high 98a915af1b83f14a, ultra b9ddcaaa2b7ace58
 //   + hybrid AO ray set up inside the inner loop (no warp barrier between shadow and AO ray; same values, gate 0.000):
-//     the hashes below. Update them only together with a gate run that documents the image (non-)change.
+//     draft fee7ea20d17d0ea7, high f7716872d7a4f2ee, ultra 9600e74d7738baa8
+//   + ENGINE_COUNT debug eval counter (off by default; no define emitted)
+//   + hybrid fill-light GGX lobe (as the path tracer's fill NEE; quality change, FLIP vs the path-traced reference
+//     down): the hashes below. Update them only together with a gate run that documents the image (non-)change.
 //   node --test render/test/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { buildSceneFragmentShader, normalizeSceneModel, SCENE_QUALITY_PRESETS, SCENE_TAA_FRAGMENT, SCENE_DISPLAY_FRAGMENT, SCENE_VERTEX_SHADER } from '../shader.js';
 
 const h = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
-const PINNED = { draft: 'fee7ea20d17d0ea7', high: 'f7716872d7a4f2ee', ultra: '9600e74d7738baa8', taa: 'e5e9450eb65d82c9', display: '3320815ed6d51687', vertex: '3194d498111f2da3' };
+const PINNED = { draft: '385483c4af41d0ba', high: 'c559b259963739cf', ultra: '2afdaf1b6ce64a76', taa: 'e5e9450eb65d82c9', display: '7bb53464a5c4116a', vertex: '3194d498111f2da3' };
 const model = normalizeSceneModel({ name: 't', glsl: 'vec2 map(vec3 p){return vec2(length(p)-1.0,1.0);}' });
 
 for (const q of ['draft', 'high', 'ultra']) {

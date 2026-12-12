@@ -19,7 +19,7 @@
 //    for normals, AO taps, the AO ray and shadow rays.
 // 2. worldFootprint(i): metres of object i's LOCAL frame per pixel at the point being evaluated (gRayT * gPixel / scale):
 //    objects fade / skip sub-pixel detail by it (distance LOD that follows the object's scale and the camera).
-// 3. Shadow-proxy primitives for shadowFn's: smooth, cheap, ~1-Lipschitz (wpCapsule, wpCapsuleChain4, wpEllipsoid).
+// 3. Shadow-proxy primitives for shadowFn's: smooth, cheap, ~1-Lipschitz (wpCapsule, wpEllipsoid).
 
 export const WORLDPERF_HELPERS = /* glsl */ `
 // ---------------------------------------------------------------- world perf helpers (engine/render/worldperf.glsl.js)
@@ -61,6 +61,8 @@ export function worldPerfGlsl({ terrain = true, toggle = null, budget = 160, nea
 void worldSceneRay(vec3 ro, vec3 rd, float tmin, float tmax, int kind);   // world.glsl (after the objects)
 int   gWpKind = -1;          // kind of the ray started last (-1: none yet)
 float gWpTerT = -1.0;        // primary / bounce ray: t of the terrain hit (1e9 = never); < 0 = not computed
+// gWpTerClear and minClear (below) feed nothing in the current models. They stay on purpose: removing them made the
+// draft and creature scenes 30-50 % slower on an RTX laptop GPU under ANGLE Vulkan (driver code generation), at identical pixels.
 bool  gWpTerClear = false;   // shadow ray: clears the terrain by more than the penumbra angle
 ${terrain ? `
 // the terrain's Lipschitz slope bound: the measured one (engine/terrain/terrain.glsl.js) covers the rows with displacement; everywhere else the

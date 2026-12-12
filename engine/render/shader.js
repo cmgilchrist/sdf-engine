@@ -173,6 +173,7 @@ export function buildSceneFragmentShader(sceneModel, { defines = {} } = {}) {
   if (features.hasMapShadow) { defs.HAS_MAP_SHADOW = 1; defs.ENGINE_SHADOW_PROXY = 2; }   // 2: proxy used for shadow / AO rays past uShadowProxyStart only
   if (features.hasMapShadow && features.hasMapShadowOn) defs.HAS_MAP_SHADOW_ON = 1;
   if (features.hasSceneRay) defs.HAS_SCENE_RAY = 1;
+  if (globalThis.__ENGINE_COUNT) defs.ENGINE_COUNT = 1;   // debug map()-eval counter (off unless a page sets it)
   const tex3d = normalizeSceneTextures3d(sceneModel.scene.textures3d);
   if (Object.keys(tex3d).length) defs.ENGINE_TEX3D = 1;
   const tex2d = normalizeSceneTextures2d(sceneModel.scene.textures2d);

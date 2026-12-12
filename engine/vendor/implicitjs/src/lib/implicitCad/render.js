@@ -402,6 +402,8 @@ function cameraFrameAxes(direction, up) {
   return { zAxis, right, screenUp };
 }
 
+// zoom acts as a lens: the camera backs off by zoom here while camera.zoom (and projectedBoundsCenter) narrows the
+// field of view by the same factor, so the bounds keep their framing and only the perspective flattens (dolly zoom).
 function fitDistanceForFrameBounds(bounds, target, axes, aspect, margin = DEFAULT_SNAPSHOT_FRAME_MARGIN, zoom = 1) {
   const tanHalfFov = Math.tan((DEFAULT_FOV_DEG * Math.PI) / 360);
   const safeAspect = Math.max(finiteNumber(aspect, 4 / 3), 0.05);

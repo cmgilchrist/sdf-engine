@@ -420,7 +420,6 @@ const BUILTINS = {
     const field = dot(drop, mul(BUILTINS.cos(yzx), mixTerm));
     return field * (period[0] + period[1] + period[2]) / 36;
   },
-  implicit_diamond: () => 0,
 };
 
 BUILTINS.implicit_tpms_diamond = (p, period, drop, gyroidBlend) => {

@@ -152,10 +152,9 @@ function applyView(name, animate = true) {
   if (!scene) return;
   const p = scene.viewPreset(name, camera.aspect, camera.fov);
   const target = p.target.clone();
-  let position = p.position.clone();
-  // OrbitControls keeps camera.up = +Y; for presets with another up (e.g. top) nudge the eye so the
-  // resulting orientation matches the preset's screen-up instead of a degenerate lookAt.
-  if (p.up && Math.abs(p.up.y) < 0.99) position.addScaledVector(p.up, -position.distanceTo(target) * 1e-3);
+  const position = p.position.clone();
+  // OrbitControls keeps camera.up = +Y; viewPreset returns up = +Y for every preset ('top' looks
+  // along (0, 1, 0.02), so lookAt is not degenerate) and no eye nudge is needed.
   setView(position, target, p.fov, animate);
   setActiveView(name);
 }

@@ -87,6 +87,9 @@ vec3 enginePathTrace(vec3 ro, vec3 rd, Env e) {
       else if (mode == 1) { gPass = 1; gRayT = camDist; q = pos + engineTetra(j) * hN; }
       else { gPass = 3; gRayT = camDist; q = pos + n * engineAOTapH(j, aoJit); }
       vec2 h;
+#ifdef ENGINE_COUNT
+      if (mode == 0 && c.kind == 0) gCnt.x += 1.0; else if (mode == 0 && c.kind == 2) gCnt.y += 1.0; else gCnt.z += 1.0;
+#endif
 #ifdef HAS_MAP_SHADOW
       if (proxyOn && mode == 0 && c.kind == 2 && c.t >= uShadowProxyStart) h = vec2(mapShadow(q), 0.0); else
 #endif

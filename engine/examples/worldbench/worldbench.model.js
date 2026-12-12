@@ -107,7 +107,8 @@ void environment(inout Env e) {
 }
 `;
 
-// motion: deterministic in t (a 16 s loop): the target runs along +x over the dunes, the worm follows 7 m behind
+// motion: deterministic in t (a 16 s loop): the target runs along +x over the dunes; the worm's origin (the tail end of its
+// 10 m tube, laid along ~+x by lookRotation([1, 0, 0.15])) trails the target's x by 8 m, its sideways sway 5 s behind
 function poseAt(t) {
   const u = ((t % 16) + 16) % 16;
   const tx = -12 + 1.6 * u, tz = 1.5 * Math.sin(0.35 * u);

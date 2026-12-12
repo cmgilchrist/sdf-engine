@@ -44,6 +44,7 @@ void main() {
   vec2 uv = gl_FragCoord.xy / uOutRes * uUvScale;
   // reduced internal resolution (adaptive scale while moving): Catmull-Rom upscale, else a plain 1:1 fetch
   vec4 a = (uUvScale.x < 0.999 || uUvScale.y < 0.999) ? catmullRom(uv) : texture(uAccum, min(uv, uUvMax));
+  if (uGrainSeed < -1e8) { fragColor = vec4(clamp(a.rgb / 510.0, 0.0, 1.0), 1.0); return; }   // debug counter (ENGINE_COUNT)
   vec3 c = uTonemap == 1 ? pbrNeutral(max(a.rgb, 0.0)) : aces(max(a.rgb, 0.0));
   c = pow(c, vec3(1.0 / 2.2));
   // film grain: luminance-weighted, strongest in mid-tones

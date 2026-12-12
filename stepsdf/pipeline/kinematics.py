@@ -22,9 +22,10 @@ Joint axes:
               faces' axial extent) and max angle (deg) of the family's individual face axes from the
               fitted line.
   prismatic — way/rail direction = null vector of the area-weighted scatter matrix of the normals of
-              the link's planar faces that are parallel to the configured direction (within 3 deg)
-              plus the axes of cylinders parallel to it; residual = angle to the config hint and the
-              RMS normal component along the fitted direction.
+              the link's planar faces that are parallel to the configured direction (within 3 deg),
+              refined once on the faces parallel to that first estimate (prismatic_fit). Residual =
+              area-weighted RMS normal component along the fitted direction, as an angle (deg); the
+              angle to the config hint is reported separately (angleToHintDeg).
 """
 from __future__ import annotations
 
@@ -59,7 +60,7 @@ def mesh_pair_distances(wsolids, wbox, pairs, max_pts=200000):
     for k in need:
         lo, hi = wbox[k]
         defl[k] = max(0.005, 2e-5 * float(np.linalg.norm(hi - lo)))
-        V, F = mesh_shape(wsolids[k], defl[k], 0.3)
+        V, F = mesh_shape(wsolids[k], defl[k], 0.3)       # 0.3 = BRepMesh angular deflection (rad)
         mesh[k] = (V, F)
     scenes = {}
 
@@ -334,7 +335,9 @@ def _descendants(groups, k):
 
 
 def _envelope_test(groups, k, members, cpts):
-    """Membership-envelope predicate for link k from its members' characteristic points."""
+    """Membership-envelope predicate for link k from its members' characteristic points
+    (cpts[i] = instancing.char_points of world solid i: vertices + two points per edge; built in
+    step2sdf before assign_links)."""
     ax = groups[k]["axis"]
     P = np.concatenate([cpts[i] for i in members]) if members else np.zeros((0, 3))
     if not len(P):

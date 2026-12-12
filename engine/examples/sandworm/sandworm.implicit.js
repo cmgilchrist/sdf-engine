@@ -643,7 +643,8 @@ vec3 paint(vec3 q) {
   return mix(groundCol, wormCol, onWorm * easeBand(0.0, 3.0, q.z - groundZ + 6.0));
 }
 // before the paint stage the piece is plain clay; from the needles on it takes the paint's light and
-// dark (the throat, the creases), then the paint itself
+// dark (the throat, the creases), then the paint itself. That light and dark includes the hide's ring bands
+// (shingle(hp.f) in paint()), so the clay shows ring-like stripes from build 1.85 on, before the geometric rings (hRings, 2.6+)
 vec3 sculptureColor(vec3 q) {
   vec3 painted = paint(q);
   float clayLum = clamp(dot(painted, vec3(0.3, 0.59, 0.11)) / 0.5, 0.15, 1.15);

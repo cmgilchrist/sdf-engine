@@ -57,6 +57,9 @@ vec3 engineRender(vec3 ro, vec3 rd, Env e) {
       else if (st == 3) { gPass = 2; gRayT = t; gRayS = sh.t; q = so + l * sh.t; }
       else { gPass = 3; gRayT = t; gRayS = ar.s; q = p + aoD * ar.s; }
       vec2 h;
+#ifdef ENGINE_COUNT
+      if (st == 0) gCnt.x += 1.0; else if (st == 3) gCnt.y += 1.0; else gCnt.z += 1.0;
+#endif
 #ifdef HAS_MAP_SHADOW
       // proxy: shadow ray / AO ray only, once clear of the start surface; AO taps need the true surface
       if (proxyOn && st >= 3 && gRayS >= uShadowProxyStart) h = vec2(mapShadow(q), 0.0); else
@@ -150,16 +153,18 @@ vec3 engineRender(vec3 ro, vec3 rd, Env e) {
     lin += amb * occ;
     lin += e.bounceColor * bnc * occ;
   }
-  // optional fill light: unshadowed, ambient-occluded
+  // optional fill light: unshadowed, ambient-occluded; diffuse and (below) its GGX lobe, like the path tracer's NEE
+  vec3 specFill = vec3(0.0);
   if (max(e.fillColor.r, max(e.fillColor.g, e.fillColor.b)) > 0.0) {
     vec3 fl = normalize(e.fillDir);
     lin += e.fillColor * max(dot(nb, fl), 0.0) * occ;
+    specFill = e.fillColor * engineSpecLight(nb, v, fl, F0, m.roughness) * occ;
   }
   vec3 col = m.albedo * kd * lin;
   // subsurface: back-lit translucency
   col += clamp(m.sss, 0.0, 1.0) * m.sssColor * e.sunColor * pow(clamp(dot(rd, l), 0.0, 1.0), 4.0) * 0.25 * occ * (0.3 + 0.7 * sha);
   // specular: sun + sky reflection
-  col += e.sunColor * specSun * sha3;
+  col += e.sunColor * specSun * sha3 + specFill;
   vec3 r = reflect(rd, nb);
   vec3 refl = engineClampTo(engineSky(r), e.skyColor + e.sunColor * 0.05, 8.0);
   float rocc = occ * smoothstep(-0.2, 0.2, r.y + 0.1);

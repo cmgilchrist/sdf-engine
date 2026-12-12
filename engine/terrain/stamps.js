@@ -28,7 +28,7 @@ export function furrow(dirX, dirZ, width, depth) {
     return berm > v ? v + (berm - v) * b : v;                           // raise toward the berm, weight b
   });
 }
-// impact / eruption crater: bowl `depth` m deep out to 0.7 radius, rim `rim` m high at ~0.8 radius, fading to 0 at the radius;
+// impact / eruption crater: bowl `depth` m deep at the centre, 0 at 0.75 radius, rim `rim` m high at ~0.8 radius, fading to 0 at the radius;
 // blended with a smooth weight like furrow()
 export function crater(radius, depth, rim) {
   return kernel(radius, (dx, dz, r01, hOld, hBase) => {

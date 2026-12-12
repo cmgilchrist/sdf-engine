@@ -28,12 +28,16 @@ void main() {
   col = col * (1.0 - clamp(atm.a, 0.0, 1.0)) + atm.rgb;
 #endif
   col *= e.exposure;
+#ifdef ENGINE_COUNT
+  col = gCnt.xyz;   // debug counter: raw evals, shown unscaled by the display pass (uGrainSeed sentinel)
+#else
   // vignette (linear, before tonemap)
   vec2 q = frag / uRes;
   float vig = pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.25);
   col *= mix(1.0, vig, clamp(e.vignette, 0.0, 1.0));
   if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
   col = clamp(col, 0.0, 256.0);
+#endif
   vec4 prev = texelFetch(uPrev, ivec2(frag), 0);
   fragColor = vec4(mix(prev.rgb, col, uBlend), e.grain);
   fragAux = vec4(min(gHitT, 6e4), 0.0, 0.0, 1.0);

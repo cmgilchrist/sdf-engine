@@ -296,6 +296,9 @@ void kit_fiboLattice(float phi, float z, float n, float kz, out vec2 F, out vec2
   float k = max(2.0, floor(kz));
   float Fk = pow(KIT_PHI, k) / 2.2360679775;
   F = vec2(floor(Fk + 0.5), floor(Fk * KIT_PHI + 0.5));
+  // index step F moves z by -2F/n (ka) and the azimuth by TAU * fract(F * PHI) taken near 0 (kb): fract((F+1) PHI)
+  // - (PHI-1) = fract(F PHI + PHI) - fract(PHI). iB inverts the basis (kb.x, -ka.x), (kb.y, -ka.y) in (phi, z - m),
+  // m = z of point 0, so c counts lattice steps along F.x and F.y.
   vec2 ka = 2.0 * F / n;
   vec2 kb = KIT_TAU * (fract((F + 1.0) * KIT_PHI) - (KIT_PHI - 1.0));
   mat2 iB = mat2(ka.y, -ka.x, kb.y, -kb.x) / (ka.y * kb.x - ka.x * kb.y);
@@ -306,7 +309,8 @@ void kit_fiboLattice(float phi, float z, float n, float kz, out vec2 F, out vec2
 // Returns (index, chord distance on the unit sphere). Precision: fine up to n ~ 5000 in fp32.
 vec2 kit_phylloSphere(vec3 p, float n) {
   p = normalize(p);
-  float phi = min(atan(p.y, p.x), KIT_PI), z = p.z;
+  float phi = min(atan(p.y, p.x), KIT_PI), z = p.z;   // min(): as in the reference code, a guard should fp32 atan overshoot PI
+  // kz (Keinert et al.): log_{PHI^2}(n PI sqrt5 (1 - z^2)), the Fibonacci index whose neighbour spacing matches the local density
   vec2 F, c;
   kit_fiboLattice(phi, z, n, log(n * KIT_PI * 2.2360679775 * max(1.0 - z * z, 1e-7)) / log(KIT_PHI * KIT_PHI), F, c);
   float bd = 1e9, bi = 0.0;
@@ -332,6 +336,8 @@ vec4 kit_phyllo(vec2 p, float n, float R) {
   vec2 u = p / R; float r2 = min(dot(u, u), 1.0);
   float phi = min(atan(u.y, u.x), KIT_PI);
   vec2 F, c;
+  // disc zoom level: 4 PI n r2 / sqrt5, i.e. the sphere's n PI sqrt5 (1 - z^2) at z = 1 - 2 r2 (1 - z^2 ~ 4 r2) divided by 5
+  // (~1.7 levels lower); not derived, it is the value the 4x4 candidate window was validated with against brute force
   kit_fiboLattice(phi, 1.0 - 2.0 * r2, n, log(4.0 * KIT_PI * n * max(r2, 1e-7) / 2.2360679775) / log(KIT_PHI * KIT_PHI), F, c);
   float bd = 1e20, bi = 0.0; vec2 bq = vec2(0.0);
   for (int s = ENGINE_ZERO; s < 16; s++) {

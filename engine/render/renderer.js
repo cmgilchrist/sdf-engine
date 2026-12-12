@@ -426,7 +426,8 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
   // ---- adaptive internal resolution while moving.
   // GPU timer path: every measured moving frame gives the cost of a full-resolution frame (ms / scale^2), so the scale
   // that fits the budget is predicted directly: sqrt(budget / cost). Down-steps are taken at once (at most -30% per
-  // decision), up-steps only beyond a dead band (cost < 83% of the budget, or the full scale fits) and +0.05 at a time; after a change the controller waits for a
+  // decision) when a frame costs more than 115% of the budget; up-steps (at most +0.1 per decision, on the 0.05 grid) only
+  // when the predicted cost of the next scale still fits the budget (the gap is the dead band); after a change the controller waits for a
   // measurement of the new scale (timer results arrive 1-3 frames late), so it converges in a few frames without
   // oscillating. Frame-interval fallback (no timer queries): the interval is vsync-bound, so it only shows that a frame
   // was too slow; a slow run (median of the last 3 moving intervals > 1.2 x target) predicts the scale the same way and
@@ -608,7 +609,7 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
     dispUniforms.uUvScale.value.set(w / fullSize.x, h / fullSize.y);
     dispUniforms.uUvMax.value.set((w - 0.5) / fullSize.x, (h - 0.5) / fullSize.y);
     dispUniforms.uOutRes.value.copy(fullSize);
-    dispUniforms.uGrainSeed.value = grainSeed;
+    dispUniforms.uGrainSeed.value = globalThis.__ENGINE_COUNT ? -1e9 : grainSeed;   // debug counter: raw display
     const ac = renderer.autoClear;
     renderer.autoClear = false;
     const keep = mesh.material;

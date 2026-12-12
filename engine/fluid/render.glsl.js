@@ -19,17 +19,19 @@ export const FLUID_RENDER_GLSL = /* glsl */ `
 // ================================================================ engine/fluid: liquid surface from the simulation
 #ifndef FLUID_STEPS
 #if ENGINE_QUALITY == 0
-#define FLUID_STEPS 48
+#define FLUID_STEPS 64
 #else
-#define FLUID_STEPS 96
+#define FLUID_STEPS 128
 #endif
 #endif
-uniform sampler2D uFlVol;      // density atlas: r density (1 = rest), g aeration, b speed
+uniform sampler2D uFlVol;      // density atlas (render volume layout): r density (1 = rest), g aeration, b speed
 uniform sampler2D uFlCoarse;   // coarse occupancy atlas (1/4 resolution, dilated)
 uniform sampler2D uFlHf;       // heightfield: r depth, g terrain height, b impact speed
 uniform sampler2D uFlFilm;     // film atlas: r thickness (m), a wetness
 uniform vec3 uFlBMin, uFlBMax, uFlN, uFlCN;
-uniform vec4 uFlGrid;          // dx, tilesX, coarse tilesX, iso density
+uniform vec4 uFlGrid;          // dx, tilesX, coarse tilesX, iso density (simulation grid: film atlas, coarse blocks of 4 dx)
+uniform vec3 uFlVN;            // render volume nodes
+uniform vec4 uFlVGrid;         // render volume: cell (m), tilesX, atlas width, atlas height
 uniform vec4 uFlHfRect;        // xz min, xz size
 uniform vec4 uFlHfInfo;        // texel size (m), min depth (m), on, splash speed
 uniform vec4 uFlFilmInfo;      // max thickness (m), on, darken, gloss
@@ -44,18 +46,26 @@ Water fluidWater() {
   w.absorption = uWatAbsorb; w.albedo = uWatAlbedo; w.foamColor = uWatFoamColor;
   return w;
 }
-// trilinear lookup of a grid atlas at world p (2 bilinear taps)
-vec4 fluidAtlas(sampler2D tex, vec3 p) {
-  vec3 g = clamp((p - uFlBMin) / uFlGrid.x, vec3(0.0), uFlN - 1.0);
-  float z0 = floor(g.z), fz = g.z - z0, z1 = min(z0 + 1.0, uFlN.z - 1.0), tx = uFlGrid.y;
-  vec2 inv = 1.0 / vec2(textureSize(tex, 0));
-  vec2 a = (g.xy + 0.5 + vec2(mod(z0, tx), floor(z0 / tx)) * uFlN.xy) * inv;
-  vec2 b = (g.xy + 0.5 + vec2(mod(z1, tx), floor(z1 / tx)) * uFlN.xy) * inv;
+// trilinear lookup of a grid atlas at world p (2 bilinear taps). Simulation-grid atlases (film) use the grid's layout;
+// the density volume has its own, finer layout (uFlVN / uFlVGrid) and is recognised by its atlas size, so
+// fluidAtlas(uFlVol, p) and fluidAtlas(uFlFilm, p) both work.
+vec4 fluidAtlasLayout(sampler2D tex, vec3 p, vec3 n, float cell, float tx, vec2 inv) {
+  vec3 g = clamp((p - uFlBMin) / cell, vec3(0.0), n - 1.0);
+  float z0 = floor(g.z), fz = g.z - z0, z1 = min(z0 + 1.0, n.z - 1.0);
+  vec2 a = (g.xy + 0.5 + vec2(mod(z0, tx), floor(z0 / tx)) * n.xy) * inv;
+  vec2 b = (g.xy + 0.5 + vec2(mod(z1, tx), floor(z1 / tx)) * n.xy) * inv;
   return mix(texture(tex, a), texture(tex, b), fz);
 }
-float fluidDensity(vec3 p) { return fluidAtlas(uFlVol, p).r; }
+vec4 fluidVolume(vec3 p) { return fluidAtlasLayout(uFlVol, p, uFlVN, uFlVGrid.x, uFlVGrid.y, 1.0 / uFlVGrid.zw); }
+vec4 fluidAtlas(sampler2D tex, vec3 p) {
+  vec2 size = vec2(textureSize(tex, 0));
+  if (size == uFlVGrid.zw) return fluidAtlasLayout(tex, p, uFlVN, uFlVGrid.x, uFlVGrid.y, 1.0 / size);
+  return fluidAtlasLayout(tex, p, uFlN, uFlGrid.x, uFlGrid.y, 1.0 / size);
+}
+float fluidDensity(vec3 p) { return fluidVolume(p).r; }
+// gradient of the filtered field over 1.25 render cells (4 taps): smooth normals for reflections / refraction
 vec3 fluidNormal(vec3 p) {
-  float e = uFlGrid.x * 0.75;
+  float e = uFlVGrid.x * 1.25;
   vec3 n = vec3(0.0);
   for (int i = ENGINE_ZERO; i < 4; i++) { vec3 o = waterTetra(i); n -= o * fluidDensity(p + o * e); }
   return normalize(n + vec3(0.0, 1e-5, 0.0));
@@ -66,7 +76,7 @@ bool fluidMarch(vec3 ro, vec3 rd, float t0, float t1, out float tHit) {
   float a, b;
   rd += step(abs(rd), vec3(1e-6)) * 1e-6;
   if (!engineBoxClip(ro, rd, uFlBMin, uFlBMin + (uFlN - 1.0) * uFlGrid.x, a, b)) return false;
-  float dx = uFlGrid.x, cs = dx * 4.0, iso = uFlGrid.w;
+  float dx = uFlVGrid.x, cs = uFlGrid.x * 4.0, iso = uFlGrid.w;
   float t = max(max(a, 0.0), t0) + dx * 0.01, tEnd = min(b, t1), last = dx;
   vec3 inv = 1.0 / rd;
   int ctx = int(uFlGrid.z);
@@ -87,15 +97,17 @@ bool fluidMarch(vec3 ro, vec3 rd, float t0, float t1, out float tHit) {
       for (int k = ENGINE_ZERO; k < 4; k++) { float tm = 0.5 * (ta + tb); if (fluidDensity(ro + rd * tm) > iso) tb = tm; else ta = tm; }
       tHit = tb; return tHit < tEnd;
     }
-    last = dx * mix(0.9, 0.3, clamp(d / iso, 0.0, 1.0));
+    // steps in render cells: where the field reads zero no particle is within 2.5 cells (splat + filter support) and
+    // the smallest drop is about a cell across, so the step can be longer there
+    last = d < 0.004 * iso ? dx * 1.7 : dx * mix(0.9, 0.3, clamp(d / iso, 0.0, 1.0));
     t += last;
   }
   return false;
 }
 // liquid thickness behind a surface point along dir (m), up to maxLen
 float fluidThickness(vec3 p, vec3 dir, float maxLen) {
-  float dx = uFlGrid.x, len = 0.0; int outN = 0;
-  for (int i = ENGINE_ZERO; i < 10; i++) {
+  float dx = uFlGrid.x * 0.5, len = 0.0; int outN = 0;
+  for (int i = ENGINE_ZERO; i < 12; i++) {
     float s = (float(i) + 0.5) * dx;
     if (s > maxLen) break;
     if (fluidDensity(p + dir * s) > uFlGrid.w * 0.7) { len = s + 0.5 * dx; outN = 0; } else if (++outN >= 2) break;
@@ -115,7 +127,7 @@ float fluidShadowDist(vec3 p) {
   int ctx = int(uFlGrid.z);
   float occ = texelFetch(uFlCoarse, ivec2(c.x + (c.z % ctx) * int(uFlCN.x), c.y + (c.z / ctx) * int(uFlCN.y)), 0).r;
   if (occ < uFlGrid.w) return cs;
-  return (uFlGrid.w - fluidDensity(p)) * uFlGrid.x * 2.0;
+  return (uFlGrid.w - fluidDensity(p)) * uFlVGrid.x * 2.0;
 }
 // heightfield pool: the surface b + h above an opaque hit that lies under it
 vec3 fluidHf(vec2 xz) { return texture(uFlHf, (xz - uFlHfRect.xy) / uFlHfRect.zw).rgb; }

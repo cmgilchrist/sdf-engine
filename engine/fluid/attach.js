@@ -20,7 +20,11 @@ export function attachFluid(THREE, renderer, sr, fluid, opts = {}) {
   set('uFlBMax', new THREE.Vector3(...info.bounds[1]));
   set('uFlN', new THREE.Vector3(...info.grid));
   set('uFlCN', new THREE.Vector3(...info.coarseGrid));
-  set('uFlGrid', new THREE.Vector4(info.cell, info.tilesX, info.coarseTilesX, opts.iso ?? 0.25));
+  set('uFlGrid', new THREE.Vector4(info.cell, info.tilesX, info.coarseTilesX, opts.iso ?? 0.2));
+  // render volume (finer than the simulation grid): nodes, cell / tilesX / atlas size
+  const v = info.volume;
+  set('uFlVN', new THREE.Vector3(...v.grid));
+  set('uFlVGrid', new THREE.Vector4(v.cell, v.tilesX, v.atlas[0], v.atlas[1]));
   set('uFlHfRect', new THREE.Vector4(...(hf ? hf.rect : [0, 0, 1, 1])));
   set('uFlHfInfo', new THREE.Vector4(hf ? hf.cell : 1, hf ? hf.minDepth : 1, hf ? 1 : 0, opts.splashSpeed ?? 0.9));
   set('uFlFilmInfo', new THREE.Vector4(info.film ? info.film.max : 1, info.film ? 1 : 0, 0.35, 0.9));

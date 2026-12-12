@@ -10,6 +10,8 @@
 //                          signed distance field as self-contained GLSL (the SAME text the renderer marches); sdf(p) is
 //                          the full field, sdfStatic(p) the non-moving part (heightfield terrain), velocity(p) the
 //                          velocity of the nearest solid (moving links push the liquid)
+//   opts.volumeScale       render volume resolution per axis relative to the grid (preset volScale, default 2)
+//   opts.dropBoost, opts.stretch   render splat: weight boost of isolated particles; streak length at maxSpeed (render cells)
 //   opts.heightfield       false | { cell (m), iterations, drainRate (m/s), evaporation (m/s), minDepth (m) }
 //   opts.film              false | { mobility, max (m), runoff (1/s), dry (1/s) }
 //   opts.gravity [0,-9.81,0], restitution 0.15, friction 0.25, viscosity (m^2/s), maxAge (s), settleSpeed, settleRate, absorb, wallAbsorb,
@@ -29,9 +31,10 @@ import { createGlUtil } from './glutil.js';
 import * as S from './sim.glsl.js';
 
 export const FLUID_PRESETS = Object.freeze({
-  draft: Object.freeze({ cell: 0.010, ppc: 8, particles: [128, 128], substeps: 4, hfCell: 0.004, hfIterations: 4, pbfIterations: 2 }),
-  high: Object.freeze({ cell: 0.0064, particles: [256, 128], substeps: 6, hfCell: 0.0025, hfIterations: 6, pbfIterations: 2 }),
-  ultra: Object.freeze({ cell: 0.005, particles: [256, 256], substeps: 8, hfCell: 0.002, hfIterations: 8, pbfIterations: 3 }),
+  // volScale: the render volume (density iso-surface) has volScale x the simulation grid's resolution per axis
+  draft: Object.freeze({ cell: 0.010, ppc: 8, particles: [128, 128], substeps: 4, volScale: 2, hfCell: 0.004, hfIterations: 4, pbfIterations: 2 }),
+  high: Object.freeze({ cell: 0.0064, ppc: 8, particles: [256, 256], substeps: 6, volScale: 2, hfCell: 0.0025, hfIterations: 6, pbfIterations: 2 }),
+  ultra: Object.freeze({ cell: 0.005, ppc: 8, particles: [512, 256], substeps: 8, volScale: 2, hfCell: 0.002, hfIterations: 8, pbfIterations: 3 }),
 });
 
 const MAX_EMIT = 8, MAX_DRAIN = 4;
@@ -48,6 +51,12 @@ export function createFluid(gl, opts = {}) {
   const bmax = bmin.map((b, i) => b + (N[i] - 1) * dx);
   const tilesX = Math.ceil(Math.sqrt(N[2] * N[1] / N[0])), tilesY = Math.ceil(N[2] / tilesX);
   const atlasW = N[0] * tilesX, atlasH = N[1] * tilesY;
+  // render volume: the same box at VS x the resolution (its own atlas layout); the particles are splatted into it with
+  // the B-spline of ITS cell, so the surface kernel is VS x narrower than the simulation's
+  const VS = Math.max(1, Math.round(opts.volumeScale ?? preset.volScale ?? 2));
+  const VN = N.map((n) => (n - 1) * VS + 1), vdx = dx / VS;
+  const vTilesX = Math.ceil(Math.sqrt(VN[2] * VN[1] / VN[0])), vTilesY = Math.ceil(VN[2] / vTilesX);
+  const vAtlasW = VN[0] * vTilesX, vAtlasH = VN[1] * vTilesY;
   const [PW, PH] = opts.particles ?? preset.particles;
   const total = PW * PH;
   const substeps = Math.max(1, Math.round(opts.substeps ?? preset.substeps));
@@ -96,11 +105,12 @@ export function createFluid(gl, opts = {}) {
   const part = U.pair(PW, PH, pFormats);
   const raw = solver === 'mpm' ? U.target(atlasW, atlasH, [blendFmt]) : null;
   const grid = solver === 'mpm' ? U.target(atlasW, atlasH, ['rgba32f']) : null;
-  const splat = U.target(atlasW, atlasH, ['rgba16f'], { linear: true });
-  const vol = U.target(atlasW, atlasH, ['rgba16f'], { linear: true });
+  const splat = U.target(vAtlasW, vAtlasH, ['rgba16f'], { linear: true });
+  const vol = U.target(vAtlasW, vAtlasH, ['rgba16f'], { linear: true });
   const CN = N.map((n) => Math.ceil(n / 4));
   const cTilesX = Math.ceil(Math.sqrt(CN[2] * CN[1] / CN[0])), cTilesY = Math.ceil(CN[2] / cTilesX);
   const coarse = U.target(CN[0] * cTilesX, CN[1] * cTilesY, ['r16f']);
+  const coarseMid = U.target(CN[0] * cTilesX, CN[1] * cTilesY, ['r16f']);
   // PBF: kernel radius 1.3 dx (about 2.1 rest spacings), neighbour cell h / 2
   let pbf = null;
   if (solver === 'pbf') {
@@ -252,16 +262,26 @@ export function createFluid(gl, opts = {}) {
     film.state.swap();
   }
 
+  // the render passes run on the render volume's grid: same shaders, the fine grid's layout in the common uniforms
+  // (uPpc = particles per RENDER cell at rest density)
+  const vppc = ppc / (VS * VS * VS);
+  const commonVol = () => ({ ...common(), uDx: vdx, uN: VN, uTilesX: vTilesX, uPpc: vppc });
   function renderVolume() {
     U.bind(splat, { clear: true, blend: 'add' });
-    prog.p2g.use({ ...common(), uP: part.read.tex[0], uV: part.read.tex[1], uMode: 1, uAerSpeed: P.aerSpeed, uStiff: 0, uVisc: 0,
-      uDropBoost: opts.dropBoost ?? 0.65 * ppc });
-    U.points(total, 3);
+    // 6 instances: 3 z slices x 2 half-weight copies of each particle, displaced along +-velocity (streaks, not beads)
+    prog.p2g.use({ ...commonVol(), uP: part.read.tex[0], uV: part.read.tex[1], uMode: 1, uAerSpeed: P.aerSpeed, uStiff: 0, uVisc: 0,
+      uSimPpc: ppc, uDropBoost: opts.dropBoost ?? Math.max(1, 2.5 * vppc), uStretch: (opts.stretch ?? 0.6) * vdx / maxSpeed });
+    U.points(total, 6);
     U.bind(vol);
-    prog.smooth.use({ ...common(), uSplat: splat.tex[0] });
+    prog.smooth.use({ ...commonVol(), uSplat: splat.tex[0] });
+    U.quad();
+    // coarse occupancy: block maximum, then dilation by one block
+    const cu = { ...commonVol(), uCoarseN: CN, uCoarseTilesX: cTilesX, uBlock: 4 * VS };
+    U.bind(coarseMid);
+    prog.coarse.use({ ...cu, uVol: vol.tex[0], uPass: 0 });
     U.quad();
     U.bind(coarse);
-    prog.coarse.use({ ...common(), uVol: vol.tex[0], uCoarseN: CN, uCoarseTilesX: cTilesX });
+    prog.coarse.use({ ...cu, uVol: coarseMid.tex[0], uPass: 1 });
     U.quad();
   }
 
@@ -276,7 +296,7 @@ export function createFluid(gl, opts = {}) {
 
   function reset() {
     for (const t of [part.read, part.write]) { U.bind(t); prog.clear.use({}); U.quad(); }
-    const zero = [splat, vol, coarse, ...(hf ? [hf.state.read, hf.state.write, hf.flux.read, hf.flux.write, hf.src] : []), ...(film ? [film.state.read, film.state.write, film.src] : [])];
+    const zero = [splat, vol, coarse, coarseMid, ...(hf ? [hf.state.read, hf.state.write, hf.flux.read, hf.flux.write, hf.src] : []), ...(film ? [film.state.read, film.state.write, film.src] : [])];
     for (const t of zero) U.bind(t, { clear: true });
     cursor = 0; frame = 0; emitted = 0; em.acc.fill(0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -334,7 +354,7 @@ export function createFluid(gl, opts = {}) {
   }
 
   function dispose() {
-    for (const t of [part, raw, grid, splat, vol, coarse, pbf?.cells, pbf?.work, pbf?.lambda, hf?.state, hf?.flux, hf?.terrain, hf?.src, film?.state, film?.src]) t?.dispose?.();
+    for (const t of [part, raw, grid, splat, vol, coarse, coarseMid, pbf?.cells, pbf?.work, pbf?.lambda, hf?.state, hf?.flux, hf?.terrain, hf?.src, film?.state, film?.src]) t?.dispose?.();
     for (const p of Object.values(prog)) p.dispose();
   }
 
@@ -343,6 +363,7 @@ export function createFluid(gl, opts = {}) {
     solver, step, reset, rebakeTerrain, dispose, setEmitters, setDrains, setColliderUniforms, readStats,
     get textures() { return { volume: vol.tex[0], coarse: coarse.tex[0], height: hf ? hf.state.read.tex[0] : null, film: film ? film.state.read.tex[0] : null }; },
     info: Object.freeze({ solver, bounds: [bmin, bmax], cell: dx, grid: N, tilesX, atlas: [atlasW, atlasH], coarseGrid: CN, coarseTilesX: cTilesX,
+      volume: Object.freeze({ scale: VS, cell: vdx, grid: VN, tilesX: vTilesX, atlas: [vAtlasW, vAtlasH] }),
       particles: total, particleSize: [PW, PH], substeps, dt, frameDt, ppc, sound, maxSpeed, particleVolume, radius,
       heightfield: hf ? { size: [hf.w, hf.h], rect: hf.rect, cell: hf.cell, minDepth: hfOpt.minDepth } : null, film: film ? { max: filmOpt.max } : null,
       formats: { scatter: blendFmt }, ext: U.ext }),

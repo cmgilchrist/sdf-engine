@@ -129,10 +129,17 @@ liquid's own scattering / absorption over twice the thickness, fine procedural r
 
 ## Rendering
 
-- Particles -> density volume: B-spline splat (the same scatter as P2G) + a light tent filter; the liquid surface is
-  the iso-surface `rho* = iso` (a metaball-style field). Isolated particles splat heavier so a single droplet still
-  crosses the iso level. A 1/4-resolution, dilated occupancy atlas lets rays skip empty
-  blocks; inside occupied blocks the march steps a fraction of a cell and bisects the crossing.
+- Particles -> density volume: the render volume covers the simulation box at `volScale` (2) x the grid's resolution
+  per axis, in its own atlas (`fluid.info.volume`; shader side `uFlVN` / `uFlVGrid`, lookup `fluidVolume(p)`;
+  `fluidAtlas(tex, p)` recognises the volume by its atlas size and uses the grid layout for everything else, i.e. the
+  film). Each particle is splatted with the B-spline of the RENDER cell (the same scatter shader as P2G), as two
+  half-weight copies displaced along +-velocity (a cheap anisotropic kernel: fast jets and drops become streaks), then
+  a 3x3x3 tent filter evens out the particle bumps. The liquid surface is the iso-surface `rho* = iso` (0.2; a
+  metaball-style field, kernel sigma about 0.9 render cells). Isolated particles splat 2.5x heavier so a single
+  droplet still crosses the iso level (a sphere of about half a render cell radius). An occupancy atlas of blocks of
+  4 grid cells (block maximum, then dilated by one block) lets rays skip empty blocks; inside occupied blocks the
+  march steps a fraction of a render cell and bisects the crossing. Normals are the field's gradient over 1.25 render
+  cells.
 - Pool: the heightfield surface above the opaque hit, with terrain steps excluded from the filtered slope.
 - `engine/water` then shades the nearest liquid hit: exact dielectric Fresnel, a reflection ray, a soft sun-shadow ray
   and a refraction ray marched against the scene SDF (one loop, one extra `map()` call site), Beer-Lambert absorption over the thickness
@@ -174,13 +181,13 @@ liquid's own scattering / absorption over twice the thickness, fine procedural r
 
 `FLUID_PRESETS` (simulation; `?fluid=` in the demo, default = the render quality):
 
-| preset | cell | grid (demo box) | particle budget | substeps | heightfield cell | PBF iterations |
-|---|---|---|---|---|---|---|
-| draft | 10 mm | 65 x 49 x 49 | 16 k (8 per cell) | 4 | 4 mm | 2 |
-| high | 6.4 mm | 101 x 76 x 76 | 32 k (4 per cell) | 6 | 2.5 mm | 2 |
-| ultra | 5 mm | 129 x 97 x 97 | 65 k | 8 | 2 mm | 3 |
+| preset | cell | grid (demo box) | particle budget | substeps | render volume | heightfield cell | PBF iterations |
+|---|---|---|---|---|---|---|---|
+| draft | 10 mm | 65 x 49 x 49 | 16 k (8 per cell) | 4 | 5 mm, 129 x 97 x 97 | 4 mm | 2 |
+| high | 6.4 mm | 101 x 76 x 76 | 65 k (8 per cell) | 6 | 3.2 mm, 201 x 151 x 151 | 2.5 mm | 2 |
+| ultra | 5 mm | 129 x 97 x 97 | 131 k (8 per cell) | 8 | 2.5 mm, 257 x 193 x 193 | 2 mm | 3 |
 
-Render side (GLSL defines, per engine quality): `FLUID_STEPS` (48 draft / 96), `WATER_STEPS` (20 / 40 / 80 scene-ray
+Render side (GLSL defines, per engine quality): `FLUID_STEPS` (64 draft / 128), `WATER_STEPS` (20 / 40 / 80 scene-ray
 steps), `WATER_REFRACT` (draft: straight-through transparency instead of a refraction ray), `WATER_SHADOW` (draft: off),
 `WATER_MAX_DIST`.
 The engine's own draft / high / ultra presets and adaptive resolution apply unchanged. To fit 16.6 ms on the RTX after

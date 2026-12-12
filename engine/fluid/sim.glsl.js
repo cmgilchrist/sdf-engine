@@ -64,6 +64,8 @@ uniform float uVisc;       // kinematic viscosity (m^2/s)
 uniform int uMode;         // 0 simulation transfer, 1 render splat (density, aeration)
 uniform float uAerSpeed;   // speed (m/s) above which spray counts as aerated
 uniform float uDropBoost;  // render splat: largest weight boost of an isolated particle
+uniform float uSimPpc;     // render splat: particles per SIMULATION cell at rest (uPpc / uDx / uN describe the render volume there)
+uniform float uStretch;    // render splat: the two half-weight copies sit at +-velocity * uStretch (s)
 flat out vec3 vG; flat out vec3 vVel; flat out vec3 vA0; flat out vec3 vA1; flat out vec3 vA2; flat out vec2 vTile; flat out float vK; flat out float vAer;
 void main() {
   ivec2 tc = ivec2(gl_VertexID % uPSize.x, gl_VertexID / uPSize.x);
@@ -71,8 +73,15 @@ void main() {
   if (P.w < 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
   vec4 V = texelFetch(uV, tc, 0);
   vec3 g = (P.xyz - uBMin) / uDx;
+  int inst = gl_InstanceID;
+  if (uMode == 1) {
+    // cheap anisotropic kernel: two half-weight copies along the velocity turn fast jets and droplets into streaks
+    g += V.xyz * (uStretch / uDx) * (inst < 3 ? -1.0 : 1.0);
+    g = clamp(g, vec3(1.5), vec3(uN) - 2.5);
+    inst = inst % 3;
+  }
   vec3 base = floor(g - 0.5);
-  int k = int(base.z) + gl_InstanceID;
+  int k = int(base.z) + inst;
   vG = g; vVel = V.xyz; vK = float(k);
   float rho = V.w < 0.0 ? 1.0 : max(V.w, 0.2);
   if (uMode == 0) {
@@ -86,7 +95,7 @@ void main() {
     vAer = clamp(1.0 - rho, 0.0, 1.0) * 0.5 + clamp(length(V.xyz) / uAerSpeed - 0.6, 0.0, 1.0) * 0.5;
     // lone droplets would vanish below the iso level: sparse particles splat heavier so a single drop still shows
     // (a lone particle reads rho * ppc ~ 0.3, a pair ~ 0.6, a clump > 1.2)
-    vA0 = vec3(mix(uDropBoost, 1.0, smoothstep(0.4, 1.4, (V.w < 0.0 ? 1.0 : V.w) * uPpc)), 0.0, 0.0); vA1 = vA2 = vec3(0.0);
+    vA0 = vec3(0.5 * mix(uDropBoost, 1.0, smoothstep(0.4, 1.4, (V.w < 0.0 ? 1.0 : V.w) * uSimPpc)), 0.0, 0.0); vA1 = vA2 = vec3(0.0);
   }
   vec2 tile = vec2(float(k % uTilesX) * float(uN.x), float(k / uTilesX) * float(uN.y));
   vTile = tile;
@@ -471,7 +480,8 @@ void main() {
   ivec2 t = ivec2(gl_FragCoord.xy);
   vec3 g = vec3(atlasNode(t));
   if (int(g.z) >= uN.z) { o = vec4(0.0); return; }
-  // 3x3x3 tent filter: 4 bilinear taps per slice, slices weighted 1 2 1
+  // 3x3x3 tent filter: 4 bilinear taps per slice, slices weighted 1 2 1. Fully filtered (no raw share): the splat's
+  // cell is the render volume's, so thin jets survive and the particle bumps are evened out.
   vec4 s = vec4(0.0);
   for (int k = ZERO - 1; k <= 1; k++) {
     float wk = k == 0 ? 0.5 : 0.25;
@@ -479,15 +489,14 @@ void main() {
     s += wk * 0.25 * (atlasLinear(uSplat, q + vec3(0.5, 0.5, 0.0)) + atlasLinear(uSplat, q + vec3(-0.5, 0.5, 0.0))
                     + atlasLinear(uSplat, q + vec3(0.5, -0.5, 0.0)) + atlasLinear(uSplat, q + vec3(-0.5, -0.5, 0.0)));
   }
-  // half raw, half filtered: thin jets keep their density, particle bumps are evened out
-  s = 0.5 * (s + texelFetch(uSplat, t, 0));
   float m = max(s.r, 1e-5);
   o = vec4(s.r / uPpc, clamp(s.g / m, 0.0, 1.0), s.b / m, 1.0);
 }`;
-// coarse occupancy (1/4 resolution per axis, dilated by one coarse cell): max density, lets rays skip empty space
+// coarse occupancy (blocks of uBlock render-volume cells per axis, dilated by one block): max density, lets rays skip
+// empty space. Pass 0: maximum over the block's own nodes; pass 1: maximum over the 3x3x3 neighbouring blocks.
 export const COARSE_FS = HEAD + COMMON + /* glsl */ `
-uniform sampler2D uVol;
-uniform ivec3 uCoarseN; uniform int uCoarseTilesX;
+uniform sampler2D uVol;    // pass 0: the density volume; pass 1: the pass-0 block maxima
+uniform ivec3 uCoarseN; uniform int uCoarseTilesX; uniform int uBlock; uniform int uPass;
 out vec4 o;
 void main() {
   ivec2 t = ivec2(gl_FragCoord.xy);
@@ -495,17 +504,27 @@ void main() {
   ivec3 c = ivec3(t - tile * uCoarseN.xy, tile.x + tile.y * uCoarseTilesX);
   if (c.z >= uCoarseN.z) { o = vec4(0.0); return; }
   float m = 0.0;
-  // fine nodes (c - 1) * 4 .. (c + 2) * 4 - 1: 12 per axis; bilinear taps between node pairs in x / y, every slice in z
-  for (int k = ZERO; k < 12; k++) {
-    int z = (c.z - 1) * 4 + k;
-    if (z < 0 || z >= uN.z) continue;
-    for (int j = ZERO; j < 6; j++) for (int i = ZERO; i < 6; i++) {
-      vec3 q = vec3(float((c.x - 1) * 4 + i * 2) + 0.5, float((c.y - 1) * 4 + j * 2) + 0.5, float(z));
-      if (q.x < 0.0 || q.y < 0.0 || q.x > float(uN.x - 1) || q.y > float(uN.y - 1)) continue;
-      m = max(m, atlasLinear(uVol, q).r);
+  if (uPass == 1) {
+    for (int k = ZERO - 1; k <= 1; k++) for (int j = ZERO - 1; j <= 1; j++) for (int i = ZERO - 1; i <= 1; i++) {
+      ivec3 q = c + ivec3(i, j, k);
+      if (any(lessThan(q, ivec3(0))) || any(greaterThanEqual(q, uCoarseN))) continue;
+      m = max(m, texelFetch(uVol, ivec2(q.x + (q.z % uCoarseTilesX) * uCoarseN.x, q.y + (q.z / uCoarseTilesX) * uCoarseN.y), 0).r);
+    }
+    o = vec4(m, 0.0, 0.0, 1.0); return;
+  }
+  // nodes c * B .. c * B + B per axis (everything a trilinear lookup inside the block can read): one bilinear tap
+  // between each 2x2 node group in x / y, every slice in z
+  vec2 inv = 1.0 / vec2(textureSize(uVol, 0));
+  for (int k = ZERO; k <= uBlock; k++) {
+    int z = c.z * uBlock + k;
+    if (z >= uN.z) break;
+    vec2 off = vec2(float(z % uTilesX) * float(uN.x), float(z / uTilesX) * float(uN.y));
+    for (int j = ZERO; j <= uBlock / 2; j++) for (int i = ZERO; i <= uBlock / 2; i++) {
+      vec2 q = min(vec2(float(c.x * uBlock + i * 2), float(c.y * uBlock + j * 2)) + 0.5, vec2(uN.xy) - 1.0);
+      m = max(m, texture(uVol, (q + 0.5 + off) * inv).r);
     }
   }
-  o = vec4(m * 4.0, 0.0, 0.0, 1.0);   // x4: a bilinear tap of a single-node peak reads at most 4x low
+  o = vec4(m * 2.0, 0.0, 0.0, 1.0);   // x2: a tap between four nodes of the tent-filtered field reads at most ~1.8x low
 }`;
 
 // ---------------------------------------------------------------- deposits: particles -> heightfield / film sources

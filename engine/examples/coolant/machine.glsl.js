@@ -126,8 +126,8 @@ void mcMaterial(float id, vec3 p, vec3 n, inout Mat m) {
       m.albedo = vec3(0.60, 0.61, 0.63) * (0.85 + 0.3 * br); m.metal = 0.45; m.roughness = 0.32 + 0.1 * br;
       if (p.y < 0.0995 && p.y > 0.0925) m.albedo *= 0.45;        // slot interiors
     }
-  } else if (id < 5.5) {                // vise: blue anodised base, steel jaws and screw
-    if (p.y < 0.1255) { m.albedo = vec3(0.05, 0.20, 0.55); m.metal = 0.4; m.roughness = 0.36; }
+  } else if (id < 5.5) {                // vise: dark blue-grey anodised base, steel jaws and screw
+    if (p.y < 0.1255) { m.albedo = vec3(0.10, 0.16, 0.27); m.metal = 0.5; m.roughness = 0.4; }
     else { m.albedo = vec3(0.33, 0.34, 0.36); m.metal = 0.5; m.roughness = 0.3; }
   } else if (id < 6.5) {                // workpiece: aluminium, faint tool marks on the top
     float tm = 0.5 + 0.5 * sin(p.x * 2600.0 + 3.0 * sin(p.z * 180.0));

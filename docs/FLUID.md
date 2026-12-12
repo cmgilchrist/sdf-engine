@@ -122,10 +122,16 @@ and strong impacts eject pool liquid as new particles (volume is taken out of th
 A thickness field on the grid nodes within a narrow band of the surface (a sparse volume near the surface; no surface
 parameterisation needed, so it works on any SDF). Each node looks up the film at its closest surface point and advects
 it with the lubrication velocity `u = mobility w^2 g_t`, `g_t` = gravity projected into the tangent plane of the SDF.
-A fixed streak pattern across the flow modulates the mobility, which breaks sheets into rivulets. Particles that end on
-a steep surface feed it; on horizontal terrain it runs off into the heightfield; a wetness channel dries slowly.
-Rendering (`fluidFilmMaterial` in the scene's `material()`): darkening, low roughness, a milky or tinted layer from the
-liquid's own scattering / absorption over twice the thickness, fine procedural rivulet detail on steep faces.
+The `w^2` mobility makes thick film run faster and collect, and a weak smooth modulation across the flow (+-40 %,
+`rivulet` = 22 mm spacing, in world metres, not grid cells) seeds rivulets. Particles that end on a steep surface feed
+it: the deposit is gathered with a 3x3x3 tent kernel and a small surface diffusion (`spread`, m^2/s) keeps single nodes
+from showing. Wetness is not a switch: it builds up with the deposited thickness (`wetRef`, the thickness that wets to
+1 - 1/e), follows the draining sheet and dries slowly (`dry`). Only liquid that hit a surface wets it (the pool does not
+wet the faces next to it). On horizontal terrain the film runs off into the heightfield.
+Rendering (`fluidFilmMaterial` in the scene's `material()`): 5 filtered taps over ~1.5 cells in the tangent plane; wet
+darkening (`darken`), a smoother highlight (`gloss`, roughness toward 0.16 .. 0.09, never a mirror) and, only where the
+film is thick, a veil in the liquid's colour capped at `milk` (0.3) and weakened on dark glass. The veil does not use
+the bulk scattering coefficient. Metals stay metals.
 
 ## Rendering
 
@@ -225,7 +231,7 @@ node fluid/test/parity.mjs <main engine dir>   # existing scenes build byte-iden
 - Weakly compressible: deep particle volumes squash a little. Standing liquid is meant to live in the heightfield.
 - The heightfield has one layer: no liquid under overhangs, and the terrain is the static scene (a moving table would
   need a rebake per frame). Liquid on top of moving parts is film, not pool.
-- Film resolution is the grid cell; finer rivulets are a shading pattern, not simulated.
+- Film resolution is the grid cell (smoothed over ~2 cells); rivulets narrower than that are not resolved.
 - No surface tension, no air phase; foam is a shading mask from spray density and speed.
 - The particle liquid casts shadows; pools and film do not. The liquid is not seen in the opaque scene's own
   reflections or in ultra's bounce rays, and reflections seen in the liquid show the scene without the liquid.

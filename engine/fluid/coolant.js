@@ -38,7 +38,7 @@ export const COOLANT_FLUIDS = {
       foamColor: [0.95, 0.97, 0.98],
       foam: 0.2,
     },
-    film: { tint: [0.9, 0.95, 0.93], darken: 0.35, gloss: 0.9, mobility: 1.0 },
+    film: { tint: [0.9, 0.95, 0.93], darken: 0.22, gloss: 0.8, milk: 0.3, mobility: 1.0 },
   },
   oil: {
     label: 'Straight oil',
@@ -55,7 +55,7 @@ export const COOLANT_FLUIDS = {
       foamColor: [0.95, 0.9, 0.75],
       foam: 0.15,
     },
-    film: { tint: [0.85, 0.62, 0.25], darken: 0.5, gloss: 1.0, mobility: 0.35 },
+    film: { tint: [0.85, 0.62, 0.25], darken: 0.3, gloss: 0.9, milk: 0.06, mobility: 0.35 },
   },
 };
 

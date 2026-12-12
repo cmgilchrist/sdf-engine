@@ -529,7 +529,7 @@ void main() {
 
 // ---------------------------------------------------------------- deposits: particles -> heightfield / film sources
 // uTarget 0: heightfield source (r = depth to add (m), may be negative for pool-born particles; g = depth * impact speed)
-// uTarget 1: film source atlas (r = thickness to add (m), a = wetness)
+// uTarget 1: film source atlas (r = thickness to add (m) on the particle's nearest node; the film pass spreads it)
 export const DEPOSIT_VS = HEAD + COMMON + /* glsl */ `
 uniform sampler2D uP, uV;
 uniform int uTarget;
@@ -646,8 +646,11 @@ void main() {
 // ---------------------------------------------------------------- thin film
 // Per grid node within a narrow band of the surface: thickness w is advected along the surface by the lubrication
 // velocity u = mobility * w^2 * g_tangent (gravity projected into the tangent plane of the scene field), sampled at the
-// node's closest surface point so the band is a normal-extrapolation of a surface quantity. Rivulets: the mobility is
-// modulated by a fixed streak pattern across the flow direction.
+// node's closest surface point so the band is a normal-extrapolation of a surface quantity. Everything is written in
+// metres / units of dx so the result does not depend on the grid: deposits are gathered with a smooth kernel, a small
+// surface diffusion (m^2/s) stands in for capillary spreading, and wetness (a) builds up with the deposited thickness
+// instead of switching on per hit. Rivulets come from the w^2 mobility itself (thicker runs faster and collects); a
+// weak, smooth, grid-independent modulation across the flow seeds them.
 export const makeFilm = (collider) => HEAD + COMMON + collider + /* glsl */ `
 uniform sampler2D uFilm, uSrc, uHf;
 uniform vec4 uHfRect; uniform float uHfOn;
@@ -656,9 +659,11 @@ uniform float uMobility;   // 1/(m s): u = mobility * w^2 * g_t
 uniform float uFilmMax;    // thickness cap (m)
 uniform float uFilmRun;    // run-off rate onto horizontal surfaces (1/s)
 uniform float uDry;        // wetness decay (1/s)
+uniform float uSpread;     // surface diffusion (m^2/s)
+uniform float uWetRef;     // deposited thickness (m) that wets a surface to 1 - 1/e
+uniform float uRivulet;    // rivulet spacing (m)
 uniform vec3 uGravity;
 out vec4 o;
-float hash31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 vec3 sdfGrad(vec3 p) {
   const vec2 k = vec2(1.0, -1.0); float e = uDx * 0.5;
   return normalize(k.xyy * fluidSdf(p + k.xyy * e) + k.yyx * fluidSdf(p + k.yyx * e) + k.yxy * fluidSdf(p + k.yxy * e) + k.xxx * fluidSdf(p + k.xxx * e));
@@ -673,33 +678,43 @@ void main() {
   vec3 n = sdfGrad(x);
   vec3 xs = x - n * d;
   vec3 gt = uGravity - n * dot(uGravity, n);
-  vec4 here = atlasLinear(uFilm, (xs - uBMin) / uDx);
-  // rivulets: streaks across the flow (hash of the horizontal tangent coordinate), stable in time
-  vec3 across = normalize(cross(n, vec3(0.0, 1.0, 0.0)) + 1e-5);
-  float sc = dot(xs, across) / (uDx * 1.5);
-  float streak = mix(hash31(vec3(floor(sc), 3.0, 7.0)), hash31(vec3(floor(sc) + 1.0, 3.0, 7.0)), smoothstep(0.0, 1.0, fract(sc)));
-  vec3 u = uMobility * (0.35 + 1.5 * streak) * here.r * here.r * gt;
+  // tangent frame: t1 across the flow (horizontal on a wall), t2 along it
+  vec3 t1 = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  vec3 t2 = cross(n, t1);
+  vec3 gs = (xs - uBMin) / uDx;
+  vec4 here = atlasLinear(uFilm, gs);
+  // rivulet seed: +-40 % mobility, smooth, a few cm apart, meandering slowly with height (world metres, not grid cells)
+  float sc = dot(xs, t1) / uRivulet + 0.6 * sin(dot(xs, t2) * 23.0 + dot(xs, t1) * 9.0);
+  float seedR = 1.0 + 0.4 * sin(6.2831853 * sc) * sin(2.4 * sc + 1.7);
+  vec3 u = uMobility * seedR * here.r * here.r * gt;
   float ul = length(u), umax = 1.5 * uDx / uFrameDt;
   if (ul > umax) u *= umax / ul;
-  vec4 f = atlasLinear(uFilm, (xs - u * uFrameDt - uBMin) / uDx);
-  float w = f.r, wet = max(f.a, here.a);
-  vec4 src = texelFetch(uSrc, t, 0);
-  // deposits land on single nodes: gather the 3x3x3 neighbourhood so the band stays consistent along the normal
+  vec4 f = atlasLinear(uFilm, gs - u * uFrameDt / uDx);
+  // surface diffusion (explicit 4-neighbour Laplacian in the tangent plane): no single node or cell stays visible
+  vec4 ring = 0.25 * (atlasLinear(uFilm, gs + t1) + atlasLinear(uFilm, gs - t1) + atlasLinear(uFilm, gs + t2) + atlasLinear(uFilm, gs - t2));
+  float kd = min(4.0 * uSpread * uFrameDt / (uDx * uDx), 0.5);
+  float w = mix(f.r, ring.r + (f.r - here.r), kd);
+  float wet = mix(max(f.a, here.a), ring.a, kd);
+  // deposits land on single nodes: gather the 3x3x3 neighbourhood with a tent kernel (in-plane weight sum 4) so a hit
+  // is a smooth bump ~2 dx wide and the band stays consistent along the normal
+  float dep = 0.0;
   for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-    if (i == 0 && j == 0 && k == 0) continue;
-    src += texelFetch(uSrc, atlasTexel(clamp(node + ivec3(i, j, k), ivec3(0), uN - 1)), 0) * vec4(0.5, 0.0, 0.0, 1.0);
+    float wk = (1.0 - 0.5 * abs(float(i))) * (1.0 - 0.5 * abs(float(j))) * (1.0 - 0.5 * abs(float(k)));
+    dep += wk * texelFetch(uSrc, atlasTexel(clamp(node + ivec3(i, j, k), ivec3(0), uN - 1)), 0).r;
   }
-  w += src.r * 0.25;
-  wet = max(wet, min(src.a, 1.0));
+  dep *= 0.25 / 1.5;   // 1.5: mean of the normal-direction tent over the two node layers that straddle the surface
+  w += dep;
+  // wetness accumulates with what landed here: several hits to saturate, never a binary switch
+  wet += (1.0 - wet) * (1.0 - exp(-dep / uWetRef));
   if (uHfOn > 0.5) {
     vec3 h = texture(uHf, (xs.xz - uHfRect.xy) / uHfRect.zw).rgb;
     // run-off into the heightfield where the film lies on its terrain (HF_DEPTH_FS adds the same amount)
     if (n.y > 0.7 && abs(xs.y - h.g) < 1.5 * uDx) w *= exp(-uFilmRun * uFrameDt);
-    if (h.r > 2e-4 && xs.y < h.g + h.r + uDx) { wet = 1.0; if (n.y < 0.7 && xs.y < h.g + h.r) w = max(w, min(h.r, uFilmMax * 0.5)); }
   }
-  w = min(w, uFilmMax);
-  wet = max(max(wet - uDry * uFrameDt, 0.0), clamp(w / (uFilmMax * 0.08), 0.0, 1.0));
-  o = vec4(w, 0.0, 0.0, wet);
+  w = clamp(w, 0.0, uFilmMax);
+  // a draining sheet leaves its trail wet; the trail dries slowly
+  wet = max(wet * exp(-uDry * uFrameDt), 1.0 - exp(-w / uWetRef));
+  o = vec4(w, 0.0, 0.0, clamp(wet, 0.0, 1.0));
 }`;
 
 // reset pass (n colour attachments: 5 for MLS-MPM, 2 for PBF)

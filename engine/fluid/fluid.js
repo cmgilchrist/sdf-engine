@@ -14,6 +14,7 @@
 //   opts.dropBoost, opts.stretch   render splat: weight boost of isolated particles; streak length at maxSpeed (render cells)
 //   opts.heightfield       false | { cell (m), iterations, drainRate (m/s), evaporation (m/s), minDepth (m) }
 //   opts.film              false | { mobility, max (m), runoff (1/s), dry (1/s) }
+//                          + { spread (m^2/s surface diffusion), wetRef (m of deposit that wets to 1 - 1/e), rivulet (m spacing) }
 //   opts.gravity [0,-9.81,0], restitution 0.15, friction 0.25, viscosity (m^2/s), maxAge (s), settleSpeed, settleRate, absorb, wallAbsorb,
 //   drag (1/s, default 0: tangential entrainment by moving solids), spray (break-up of entrained liquid, 0..1),
 //   splashSpeed, splashChance, splashSlots
@@ -77,7 +78,7 @@ export function createFluid(gl, opts = {}) {
     aerSpeed: opts.aerationSpeed ?? maxSpeed * 0.8,
   };
   const hfOpt = opts.heightfield === false ? null : { cell: preset.hfCell, iterations: preset.hfIterations, drainRate: 0.35, evaporation: 0, minDepth: 4e-4, ...(opts.heightfield || {}) };
-  const filmOpt = opts.film === false ? null : { mobility: 2.5e5, max: 1.2e-3, runoff: 6, dry: 0.02, ...(opts.film || {}) };
+  const filmOpt = opts.film === false ? null : { mobility: 2.5e5, max: 1.2e-3, runoff: 6, dry: 0.02, spread: 4e-5, wetRef: 4e-4, rivulet: 0.022, ...(opts.film || {}) };
   const blendFmt = U.ext.floatBlend ? 'rgba32f' : 'rgba16f';
   if (solver === 'pbf' && !U.ext.floatBlend) throw new Error('fluid: the PBF neighbour grid needs EXT_float_blend');
 
@@ -257,7 +258,7 @@ export function createFluid(gl, opts = {}) {
     U.bind(film.state.write);
     prog.film.use({ ...common(), ...colliderU, uFilm: film.state.read.tex[0], uSrc: film.src.tex[0], uHf: hf ? hf.state.read.tex[0] : null,
       uHfRect: hf ? hf.rect : [0, 0, 1, 1], uHfOn: hf ? 1 : 0, uFrameDt: fdt, uMobility: filmOpt.mobility, uFilmMax: filmOpt.max, uFilmRun: filmOpt.runoff,
-      uDry: filmOpt.dry, uGravity: gravity });
+      uDry: filmOpt.dry, uSpread: filmOpt.spread, uWetRef: filmOpt.wetRef, uRivulet: filmOpt.rivulet, uGravity: gravity });
     U.quad();
     film.state.swap();
   }

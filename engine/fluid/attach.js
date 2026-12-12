@@ -4,7 +4,7 @@
 //   const link = attachFluid(THREE, renderer, sr, fluid, { water, film, iso });   // BEFORE the first sr.render()
 //   link.update()                 after fluid.step(): re-point ping-pong textures, restart accumulation, reset three's GL state
 //   link.setWater(params)         Water struct values (engine/water WATER_PRESETS / COOLANT_FLUIDS[..].water)
-//   link.setFilm({ tint, darken, gloss }), link.setEnabled(on)
+//   link.setFilm({ tint, darken, gloss, milk }), link.setEnabled(on)
 export function attachFluid(THREE, renderer, sr, fluid, opts = {}) {
   const info = fluid.info, u = sr.uniforms;
   const wrap = new Map();
@@ -27,8 +27,8 @@ export function attachFluid(THREE, renderer, sr, fluid, opts = {}) {
   set('uFlVGrid', new THREE.Vector4(v.cell, v.tilesX, v.atlas[0], v.atlas[1]));
   set('uFlHfRect', new THREE.Vector4(...(hf ? hf.rect : [0, 0, 1, 1])));
   set('uFlHfInfo', new THREE.Vector4(hf ? hf.cell : 1, hf ? hf.minDepth : 1, hf ? 1 : 0, opts.splashSpeed ?? 0.9));
-  set('uFlFilmInfo', new THREE.Vector4(info.film ? info.film.max : 1, info.film ? 1 : 0, 0.35, 0.9));
-  set('uFlFilmTint', new THREE.Vector3(1, 1, 1));
+  set('uFlFilmInfo', new THREE.Vector4(info.film ? info.film.max : 1, info.film ? 1 : 0, 0.22, 0.8));
+  set('uFlFilmTint', new THREE.Vector4(1, 1, 1, 0.3));   // rgb tint, a = opacity cap of the thick-film veil
   set('uFlOn', 1);
   set('uWatA', new THREE.Vector4(1.33, 0, 0.05, 1));
   set('uWatB', new THREE.Vector4(0, 0, 0, 0));
@@ -50,8 +50,8 @@ export function attachFluid(THREE, renderer, sr, fluid, opts = {}) {
     sr.resetAccumulation();
   }
   function setFilm(f = {}) {
-    u.uFlFilmInfo.value.z = f.darken ?? 0.35; u.uFlFilmInfo.value.w = f.gloss ?? 0.9;
-    u.uFlFilmTint.value.set(...(f.tint ?? [1, 1, 1]));
+    u.uFlFilmInfo.value.z = f.darken ?? 0.22; u.uFlFilmInfo.value.w = f.gloss ?? 0.8;
+    u.uFlFilmTint.value.set(...(f.tint ?? [1, 1, 1]), f.milk ?? 0.3);
   }
   if (opts.water) setWater(opts.water);
   if (opts.film) setFilm(opts.film);

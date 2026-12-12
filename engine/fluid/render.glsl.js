@@ -35,7 +35,7 @@ uniform vec4 uFlVGrid;         // render volume: cell (m), tilesX, atlas width, 
 uniform vec4 uFlHfRect;        // xz min, xz size
 uniform vec4 uFlHfInfo;        // texel size (m), min depth (m), on, splash speed
 uniform vec4 uFlFilmInfo;      // max thickness (m), on, darken, gloss
-uniform vec3 uFlFilmTint;
+uniform vec4 uFlFilmTint;      // rgb tint, a = opacity cap of the thick-film veil
 uniform float uFlOn;
 uniform vec4 uWatA;            // ior, scattering, roughness, foam
 uniform vec4 uWatB;            // scattering anisotropy g (phase), unused x3
@@ -162,31 +162,42 @@ bool fluidPool(vec3 ro, vec3 rd, float tHit, out float t, out vec3 n, out float 
   foam = clamp(h.b / max(uFlHfInfo.w, 1e-3) - 0.3, 0.0, 1.0);
   return fade > 0.0;
 }
-// thin film: a wet layer on the scene's surfaces (darkening, gloss, thickness tint), with rivulet streaks along gravity
+// thin film: a wet layer on the scene's surfaces. Subtle by design: wet darkening + a smoother, slightly stronger
+// highlight everywhere the film is, and a faint milky veil (capped at uFlFilmTint.a) only where it is thick (a rivulet
+// core, a draining sheet). All lookups are filtered: 5 trilinear taps spread over ~1.5 cells in the tangent plane.
+vec4 fluidFilmAt(vec3 p, vec3 n) {
+  vec3 t1 = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), t2 = cross(n, t1);
+  float e = 0.75 * uFlGrid.x;
+  return 0.36 * fluidAtlas(uFlFilm, p) + 0.16 * (fluidAtlas(uFlFilm, p + (t1 + t2) * e) + fluidAtlas(uFlFilm, p - (t1 + t2) * e)
+    + fluidAtlas(uFlFilm, p + (t1 - t2) * e) + fluidAtlas(uFlFilm, p - (t1 - t2) * e));
+}
 void fluidFilmMaterial(vec3 p, vec3 n, inout Mat m) {
   if (uFlOn < 0.5 || uFlFilmInfo.y < 0.5) return;
   if (any(lessThan(p, uFlBMin)) || any(greaterThan(p, uFlBMax))) return;
-  vec4 f = fluidAtlas(uFlFilm, p);
-  float wet = clamp(f.a, 0.0, 1.0);
-  if (wet <= 0.002 && f.r <= 0.0) return;
-  // rivulets: fine streaks across the flow direction, strongest on steep faces
-  vec3 across = normalize(cross(n, vec3(0.0, 1.0, 0.0)) + 1e-5);
+  vec4 f0 = fluidAtlas(uFlFilm, p);
+  if (f0.a <= 0.0 && f0.r <= 0.0) return;   // dry here: the wide taps only matter inside the film's smooth border
+  vec4 f = fluidFilmAt(p, n);
+  float wet = smoothstep(0.0, 1.0, clamp(f.a, 0.0, 1.0));
+  float tn = clamp(f.r / uFlFilmInfo.x, 0.0, 1.0);          // thickness / cap
+  if (wet <= 0.002 && tn <= 0.0) return;
+  // sub-grid variation on steep faces: smooth, low contrast (+-18 %), rivulet scale (~2 cm across, long along the fall)
+  vec3 across = normalize(cross(n, vec3(0.0, 1.0, 0.0)) + vec3(1e-5));
   float steep = 1.0 - abs(n.y);
-  float sa = dot(p, across);
-  float streak = 0.5 + 0.3 * noise3(vec3(sa * 160.0, p.y * 14.0, dot(p, n) * 3.0)) + 0.2 * noise3(vec3(sa * 520.0, p.y * 31.0, 7.0));
-  streak = mix(1.0, smoothstep(0.2, 0.9, streak) * 1.6, steep);
-  float th = f.r * streak;
+  float riv = noise3(vec3(dot(p, across) * 45.0 + 0.5 * sin(p.y * 21.0), p.y * 5.0, dot(p, n) * 2.0));
+  tn *= 1.0 + steep * 0.36 * (riv - 0.5);
+  wet *= 1.0 - steep * 0.12 * (1.0 - riv) * (1.0 - tn);
   Water w = fluidWater();
-  // round trip through the film: scattering makes it milky, absorption tints it
-  float od = 2.0 * th * 6.0;
-  float milk = 1.0 - exp(-w.scattering * od);
-  vec3 tint = exp(-w.absorption * od * 4.0);
-  wet = max(wet * mix(1.0, 0.55 + 0.45 * streak / 1.6, steep * 0.6), clamp(th / (uFlFilmInfo.x * 0.1), 0.0, 1.0));
+  // veil: opacity from the film's own thickness scale (independent of the bulk scattering coefficient), capped; on very
+  // dark glossy surfaces (glass) white on black would be maximal contrast, so it is weakened there
+  float lum = dot(m.albedo, vec3(0.3333));
+  float milk = uFlFilmTint.a * smoothstep(0.12, 0.75, tn) * mix(0.3, 1.0, smoothstep(0.02, 0.2, lum));
+  vec3 tint = exp(-w.absorption * tn * uFlFilmInfo.x * 40.0);   // absorption path: oil tints, emulsion barely
   m.albedo *= mix(vec3(1.0), tint * (1.0 - uFlFilmInfo.z), wet);
-  m.albedo = mix(m.albedo, w.albedo * uFlFilmTint, milk * 0.9);
-  m.roughness = mix(m.roughness, 0.05, wet * uFlFilmInfo.w);
+  m.albedo = mix(m.albedo, w.albedo * uFlFilmTint.rgb, milk);
+  // the liquid's smooth surface replaces the micro-roughness: sheen, never a mirror
+  m.roughness = mix(m.roughness, min(m.roughness, mix(0.16, 0.09, tn)), wet * uFlFilmInfo.w);
   m.spec = mix(m.spec, max(m.spec, 0.05), wet);
-  m.metal *= 1.0 - milk * 0.9;
+  m.metal *= 1.0 - milk * 0.5;
 }
 // atmosphere() body: nearest liquid surface (particle field or pool) before the opaque hit, shaded by engine/water
 vec4 fluidAtmosphere(vec3 ro, vec3 rd, float tHit, Env e) {

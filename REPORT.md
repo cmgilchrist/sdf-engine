@@ -104,7 +104,7 @@ At 1080p a pixel tens of metres out is still smaller than the 16 cm voxel, so a 
 | scene | images | notes |
 | --- | --- | --- |
 | sandworm-turntable | byte-identical | console error on both sides; ref frame 13105 ms, base 8198 ms, ratio 1.60, WARN-slower |
-| sandworm-maw | byte-identical | same console error on main's shot; base frame 12807 ms |
+| sandworm-maw | byte-identical | same console error on both sides; ref frame 12498 ms, base 12807 ms, ratio 0.98 |
 
 `examples/sandworm/baked/base.r16f.bin` is 133 bytes in this tree and on main, so `Uint16Array` cannot wrap it. Both shots log that and keep the analytic field. The gate treats a console line on the candidate as FAIL errors. The pixels match. The frame-time ratio is SwiftShader noise. `--strict-time` was not set, so the slower line is a warning.
 

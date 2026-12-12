@@ -12,9 +12,12 @@
 //                          velocity of the nearest solid (moving links push the liquid)
 //   opts.heightfield       false | { cell (m), iterations, drainRate (m/s), evaporation (m/s), minDepth (m) }
 //   opts.film              false | { mobility, max (m), runoff (1/s), dry (1/s) }
-//   opts.gravity [0,-9.81,0], restitution 0.15, friction 0.25, viscosity (m^2/s), maxAge (s), settleSpeed, settleRate, absorb,
+//   opts.gravity [0,-9.81,0], restitution 0.15, friction 0.25, viscosity (m^2/s), maxAge (s), settleSpeed, settleRate, absorb, wallAbsorb,
+//   drag (1/s, default 0: tangential entrainment by moving solids), spray (break-up of entrained liquid, 0..1),
 //   splashSpeed, splashChance, splashSlots
-// fluid.setEmitters([{ pos, dir, speed, radius, rate (particles/s), spread (rad), carrier }])   (<= 8)
+// fluid.setEmitters([{ pos, dir, speed, radius, rate (particles/s), spread (rad), carrier, fan }])   (<= 8)
+//   fan (rad, optional): instead of a jet along dir, a ring of `radius` around the axis dir throws droplets outward,
+//   up to `fan` above the ring's plane (spray thrown by a spinning tool)
 // fluid.setDrains([{ pos, radius, rate (m/s, optional) }])                                       (<= 4)
 // fluid.setColliderUniforms({ name: value })      current values of the collider's uniforms (moving links)
 // fluid.step(dt)                                  advance by dt (s): opts.substeps solver steps + heightfield + film +
@@ -60,7 +63,7 @@ export function createFluid(gl, opts = {}) {
   const gravity = (opts.gravity ?? [0, -9.81, 0]).map(Number);
   const P = {
     restitution: opts.restitution ?? 0.15, friction: opts.friction ?? 0.25, viscosity: opts.viscosity ?? 2e-5,
-    maxAge: opts.maxAge ?? 6, settleSpeed: opts.settleSpeed ?? 0.15, settleRate: opts.settleRate ?? 6, absorb: opts.absorb ?? 0.8,
+    maxAge: opts.maxAge ?? 6, settleSpeed: opts.settleSpeed ?? 0.15, settleRate: opts.settleRate ?? 6, absorb: opts.absorb ?? 0.8, wallAbsorb: opts.wallAbsorb ?? 30, drag: opts.drag ?? 0, spray: opts.spray ?? 0.5,
     splashSpeed: opts.splashSpeed ?? 0.5, splashChance: opts.splashChance ?? 0.5, splashSlots: opts.splashSlots ?? 6,
     aerSpeed: opts.aerationSpeed ?? maxSpeed * 0.8,
   };
@@ -130,10 +133,10 @@ export function createFluid(gl, opts = {}) {
       const speed = Math.min(e.speed ?? 1, maxSpeed * 0.92), rate = Math.max(0, e.rate ?? 0);
       // the stream leaves at rest density: its cross-section follows from the flow and the (possibly clamped) speed
       const rFlow = Math.sqrt(rate * particleVolume / (Math.PI * Math.max(speed, 1e-3)));
-      em.pos.set([e.pos[0], e.pos[1], e.pos[2], Math.max(e.radius ?? 0, rFlow, 0.35 * dx)], i * 4);
+      em.pos.set([e.pos[0], e.pos[1], e.pos[2], e.fan ? (e.radius ?? dx) : Math.max(e.radius ?? 0, rFlow, 0.35 * dx)], i * 4);
       em.dir.set([d[0] / l, d[1] / l, d[2] / l, speed], i * 4);
       em.range[i * 4 + 2] = e.spread ?? 0.03;
-      em.carrier.set(e.carrier ? [e.carrier[0], e.carrier[1], e.carrier[2], 0] : [0, 0, 0, 0], i * 4);
+      em.carrier.set(e.carrier ? [e.carrier[0], e.carrier[1], e.carrier[2], e.fan ?? 0] : [0, 0, 0, e.fan ?? 0], i * 4);
       em.rate[i] = Math.max(0, e.rate ?? 0);
     }
   }
@@ -151,7 +154,7 @@ export function createFluid(gl, opts = {}) {
     ...common(), ...colliderU,
     uEmitCount: em.count, uEmPos: em.pos, uEmDir: em.dir, uEmRange: em.range, uEmCarrier: em.carrier,
     uSplashRange: splashRange, uRadius: radius, uRestitution: P.restitution, uFriction: P.friction, uMaxSpeed: maxSpeed, uMaxAge: P.maxAge,
-    uBMax: bmax, uClear: first ? 1 : 0, uSettleSpeed: P.settleSpeed, uSettleRate: P.settleRate, uAbsorb: P.absorb, uSplashSpeed: P.splashSpeed, uSplashChance: P.splashChance,
+    uBMax: bmax, uClear: first ? 1 : 0, uSettleSpeed: P.settleSpeed, uSettleRate: P.settleRate, uAbsorb: P.absorb, uWallAbsorb: P.wallAbsorb, uDrag: P.drag, uSpray: P.spray, uSplashSpeed: P.splashSpeed, uSplashChance: P.splashChance,
     uHf: hf ? hf.state.read.tex[0] : null, uHfRect: hf ? hf.rect : [0, 0, 1, 1], uHfOn: hf ? 1 : 0, uFilmOn: film ? 1 : 0,
     uHfMin: hfOpt?.minDepth ?? 1, uPVol: particleVolume, uHfCell: hf?.cell ?? 1,
   });
@@ -251,7 +254,8 @@ export function createFluid(gl, opts = {}) {
 
   function renderVolume() {
     U.bind(splat, { clear: true, blend: 'add' });
-    prog.p2g.use({ ...common(), uP: part.read.tex[0], uV: part.read.tex[1], uMode: 1, uAerSpeed: P.aerSpeed, uStiff: 0, uVisc: 0 });
+    prog.p2g.use({ ...common(), uP: part.read.tex[0], uV: part.read.tex[1], uMode: 1, uAerSpeed: P.aerSpeed, uStiff: 0, uVisc: 0,
+      uDropBoost: opts.dropBoost ?? 0.65 * ppc });
     U.points(total, 3);
     U.bind(vol);
     prog.smooth.use({ ...common(), uSplat: splat.tex[0] });

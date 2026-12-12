@@ -63,6 +63,7 @@ uniform float uStiff;      // c^2 (m^2/s^2) of the weakly compressible equation 
 uniform float uVisc;       // kinematic viscosity (m^2/s)
 uniform int uMode;         // 0 simulation transfer, 1 render splat (density, aeration)
 uniform float uAerSpeed;   // speed (m/s) above which spray counts as aerated
+uniform float uDropBoost;  // render splat: largest weight boost of an isolated particle
 flat out vec3 vG; flat out vec3 vVel; flat out vec3 vA0; flat out vec3 vA1; flat out vec3 vA2; flat out vec2 vTile; flat out float vK; flat out float vAer;
 void main() {
   ivec2 tc = ivec2(gl_VertexID % uPSize.x, gl_VertexID / uPSize.x);
@@ -83,7 +84,9 @@ void main() {
   } else {
     // aeration: isolated, fast spray reads as foam
     vAer = clamp(1.0 - rho, 0.0, 1.0) * 0.5 + clamp(length(V.xyz) / uAerSpeed - 0.6, 0.0, 1.0) * 0.5;
-    vA0 = vA1 = vA2 = vec3(0.0);
+    // lone droplets would vanish below the iso level: sparse particles splat heavier so a single drop still shows
+    // (a lone particle reads rho * ppc ~ 0.3, a pair ~ 0.6, a clump > 1.2)
+    vA0 = vec3(mix(uDropBoost, 1.0, smoothstep(0.4, 1.4, (V.w < 0.0 ? 1.0 : V.w) * uPpc)), 0.0, 0.0); vA1 = vA2 = vec3(0.0);
   }
   vec2 tile = vec2(float(k % uTilesX) * float(uN.x), float(k / uTilesX) * float(uN.y));
   vTile = tile;
@@ -103,7 +106,7 @@ void main() {
   vec3 w0, w1, w2; bspline(vG - base, w0, w1, w2);
   vec3 wv = mix(mix(w0, w1, step(0.5, r)), w2, step(1.5, r));
   float w = wv.x * wv.y * wv.z;
-  if (uMode == 1) { o = vec4(w, w * vAer, w * length(vVel), 0.0); return; }
+  if (uMode == 1) { w *= vA0.x; o = vec4(w, w * vAer, w * length(vVel), 0.0); return; }
   vec3 d = (node - vG) * uDx;
   o = vec4(w * (vVel + mat3(vA0, vA1, vA2) * d), w);
 }`;
@@ -134,7 +137,7 @@ uniform int uEmitCount;
 uniform vec4 uEmPos[MAX_EMIT];      // xyz exit centre, w exit radius
 uniform vec4 uEmDir[MAX_EMIT];      // xyz unit direction, w speed
 uniform vec4 uEmRange[MAX_EMIT];    // x first particle index of this step's ring range, y count, z spread (rad), w unused
-uniform vec4 uEmCarrier[MAX_EMIT];  // xyz velocity of the emitter's link
+uniform vec4 uEmCarrier[MAX_EMIT];  // xyz velocity of the emitter's link, w fan angle (0 = jet)
 uniform vec2 uSplashRange;          // ring range (first, count) offered to pool -> particle splashes
 uniform float uRadius;              // particle collision radius (m)
 uniform float uRestitution, uFriction;
@@ -144,6 +147,9 @@ uniform float uClear;               // 1 on the first substep of a frame: pendin
 uniform float uSettleSpeed;         // below this speed a particle resting on a surface joins the heightfield / film
 uniform float uAbsorb;              // chance per second that a moving particle in contact with a surface joins it
 uniform float uSettleRate;          // chance per second once it moves slower than uSettleSpeed
+uniform float uWallAbsorb;          // chance per second on steep surfaces (becomes film)
+uniform float uDrag;                // 1/s: tangential no-slip relaxation toward MOVING solids
+uniform float uSpray;               // random break-up of entrained liquid, as a fraction of the solid's surface speed
 uniform float uSplashSpeed;         // pool impacts faster than this may bounce (splash) instead of merging
 uniform float uSplashChance;
 // heightfield (pool) state: r depth h, g terrain height b, b impact speed (smoothed)
@@ -173,6 +179,14 @@ bool fluidSpawn(int idx, inout vec3 p, inout vec3 v, inout uint seed) {
     v = dir * uEmDir[e].w + uEmCarrier[e].xyz;
     // stagger along the stream so one step's particles fill the gap to the previous step's
     p = uEmPos[e].xyz + d * (uRadius * 1.5 + uEmPos[e].w) + (a * cos(th) + b * sin(th)) * r + v * uDt * rnd(seed);
+    float fan = uEmCarrier[e].w;
+    if (fan > 0.0) {
+      // fan emitter: a ring of radius w around the axis d throws droplets outward, up to fan rad above its plane
+      vec3 radial = a * cos(th) + b * sin(th);
+      float el = mix(-0.1, fan, rnd(seed));
+      v = normalize(radial * cos(el) + d * sin(el)) * uEmDir[e].w * mix(0.7, 1.0, rnd(seed)) + uEmCarrier[e].xyz;
+      p = uEmPos[e].xyz + radial * uEmPos[e].w + v * uDt * rnd(seed);
+    }
     return true;
   }
   return false;
@@ -215,6 +229,15 @@ void fluidCollide(inout vec3 p, inout vec3 v, inout float state, inout uint seed
         vt *= max(0.0, 1.0 - uFriction * (-vn) / max(lt, 1e-5));     // Coulomb friction
         vr = vt - uRestitution * vn * n;
       }
+      // moving solids entrain the liquid they touch (no-slip relaxation): a spinning tool flings it off tangentially
+      float moving = smoothstep(0.05, 0.5, length(vs));
+      if (moving > 0.0) {
+        float k = (1.0 - exp(-uDrag * uDt)) * moving;
+        vec3 vt = vr - dot(vr, n) * n;
+        vr -= vt * k;
+        // ... and breaks it up: the thrown liquid leaves as a fan of spray, not as one rope
+        vr += (vec3(rnd(seed), rnd(seed), rnd(seed)) - 0.5) * (2.0 * uSpray * k * length(vs));
+      }
       v = vr + vs;
     }
   }
@@ -244,7 +267,9 @@ void fluidCollide(inout vec3 p, inout vec3 v, inout float state, inout uint seed
     }
   }
   if (contact || inPool) {
-    float rate = sp < uSettleSpeed ? uSettleRate : (inPool && sp < uSplashSpeed ? uSettleRate * 0.4 : uAbsorb);
+    // spray that reaches a steep surface (a wall, a window) mostly sticks and continues as film
+    bool steep = contact && abs(n.y) < 0.5 && uFilmOn > 0.5;
+    float rate = sp < uSettleSpeed ? uSettleRate : (steep ? uWallAbsorb : (inPool && sp < uSplashSpeed ? uSettleRate * 0.4 : uAbsorb));
     if (rnd(seed) < rate * uDt) {
       // the heightfield only holds what lies on its terrain; anything else (walls, the top of a moving part) is film
       if (inPool || (contact && onTerrain)) state = -2.0;

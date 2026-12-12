@@ -84,7 +84,7 @@ Same scene, emitters, collision, conversion and rendering; draft preset; tool vi
 | jets | coherent streams | coherent streams |
 | impact on the part | spreads sideways into a sheet with tendrils that run off the edges | stays a rounded clump at the impact point, sheds single drops |
 | failure mode | slightly compressible deep volumes | dropped neighbours (4 slots per cell) let particles interpenetrate; needs more iterations than the frame budget allows to hold density |
-| smoke test, ms per simulated frame (16 k budget, SwiftShader, idle box) | 340 - 480 | 370 - 560 |
+| smoke test, ms per simulated frame (16 k budget, SwiftShader, shared box) | 600 - 970 | 1110 - 1200 |
 
 MLS-MPM is the default: at the same substep count it gives the more liquid-looking picture (sheeting and run-off
 instead of clumps) with fewer passes, and its cost does not grow with crowding. Equal-fps numbers on the RTX are for
@@ -98,6 +98,15 @@ same text the renderer's `map()` uses, compiled into the particle, film and terr
 distance, normal by a 4-tap gradient, push-out to the particle radius, Coulomb friction and restitution in the frame of
 the solid (`velocity(p)` returns the velocity of the nearest solid, so a moving head pushes liquid and a spinning tool
 flings it). Collider uniforms (`fluid.setColliderUniforms`) follow the kinematic chain every frame.
+
+Conversion out of the particle phase is a rate, not a threshold (a jet's stagnation zone is slow, yet has to stay
+particles long enough to be pushed out sideways): slow particles on the terrain or in standing liquid join the
+heightfield at `settleRate`, spray that touches a steep surface joins the film at `wallAbsorb`, anything else in contact
+at `absorb`. `drag` (default 0) optionally relaxes the tangential velocity toward a moving solid's (entrainment).
+
+Emitters (`fluid.setEmitters`, up to 8) are jets (a disc at rest density along `dir`, widened so the flow matches the
+speed) or fans (`fan`: a ring around the axis throws droplets outward and upward: spray thrown by a spinning tool).
+Slots come from a ring buffer over the particle textures, so emission needs no free-list.
 
 ## Heightfield (pooling and draining)
 
@@ -121,7 +130,8 @@ liquid's own scattering / absorption over twice the thickness, fine procedural r
 ## Rendering
 
 - Particles -> density volume: B-spline splat (the same scatter as P2G) + a light tent filter; the liquid surface is
-  the iso-surface `rho* = iso` (a metaball-style field). A 1/4-resolution, dilated occupancy atlas lets rays skip empty
+  the iso-surface `rho* = iso` (a metaball-style field). Isolated particles splat heavier so a single droplet still
+  crosses the iso level. A 1/4-resolution, dilated occupancy atlas lets rays skip empty
   blocks; inside occupied blocks the march steps a fraction of a cell and bisects the crossing.
 - Pool: the heightfield surface above the opaque hit, with terrain steps excluded from the filtered slope.
 - `engine/water` then shades the nearest liquid hit: exact dielectric Fresnel, a reflection ray, a soft sun-shadow ray
@@ -154,6 +164,8 @@ liquid's own scattering / absorption over twice the thickness, fine procedural r
   `flow / particleVolume`. `velocityScale` and `maxSpeed` map the physical speed into what the grid resolves; the
   simulation widens the stream so the flow stays right at the reduced speed.
 - `fluid: 'emulsion' | 'oil'` selects properties and appearance.
+- The demo adds one fan emitter at the tool while the spindle turns (20 % of the flow): the cutter's 5 m/s surface is
+  beyond what the grid resolves, so the spray it throws at the walls is injected rather than simulated from contact.
 
 ## Quality presets and cost knobs
 

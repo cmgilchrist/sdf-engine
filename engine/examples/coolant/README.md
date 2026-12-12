@@ -11,3 +11,8 @@ A generic benchtop mill built from SDF primitives (no OEM geometry) under flood 
 - `dry.html`: the machine alone (no liquid).
 
 Docs: [docs/FLUID.md](../../../docs/FLUID.md). Bench and renders: `node engine/fluid/bench.mjs`, `node engine/fluid/render.mjs`.
+
+![Flood coolant at the tool](shots/tool-flood-t3.2.png)
+
+Stills in `shots/` and the clip in `media/` come from the software-rendered check run (draft simulation, small
+size); render full-size ones with `GPU=1 node engine/fluid/render.mjs`.

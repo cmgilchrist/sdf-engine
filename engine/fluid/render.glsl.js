@@ -165,7 +165,7 @@ void fluidFilmMaterial(vec3 p, vec3 n, inout Mat m) {
   float th = f.r * streak;
   Water w = fluidWater();
   // round trip through the film: scattering makes it milky, absorption tints it
-  float od = 2.0 * th * 3.0;
+  float od = 2.0 * th * 6.0;
   float milk = 1.0 - exp(-w.scattering * od);
   vec3 tint = exp(-w.absorption * od * 4.0);
   wet = max(wet * mix(1.0, 0.55 + 0.45 * streak / 1.6, steep * 0.6), clamp(th / (uFlFilmInfo.x * 0.1), 0.0, 1.0));

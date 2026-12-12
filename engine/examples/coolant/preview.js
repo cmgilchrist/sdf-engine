@@ -22,6 +22,9 @@ const fluidQuality = (Q.get('fluid') || (quality === 'low' ? 'draft' : quality))
 const solver = (Q.get('solver') || 'mpm').toLowerCase();
 const coolantName = COOLANT_FLUIDS[Q.get('coolant')] ? Q.get('coolant') : 'emulsion';
 const FRAME = 1 / 60;
+// share of the coolant that the spinning cutter throws off as spray (a fan emitter at the tool: the 5 m/s cutter surface
+// is beyond what the grid resolves, so the thrown spray is injected instead of simulated from contact)
+const SPRAY = 0.2;
 
 // bench: one TIME_ELAPSED query can be active per context, so the page owns the extension and the renderer runs without
 let timerExt = null;
@@ -62,6 +65,7 @@ function init(sr, renderer) {
     // a 6 mm grid cannot resolve 10 m/s jets at 60 Hz: exit speeds are scaled down and clamped to the solver's CFL limit
     velocityScale: 0.22, maxSpeed: fluid.info.maxSpeed * 0.9,
     particleVolume: fluid.info.particleVolume,
+    flowScale: 1 - SPRAY,
   });
   link = attachFluid(THREE, renderer, sr, fluid, { water: coolant.fluid.water, film: coolant.fluid.film });
   renderer.resetState();
@@ -74,7 +78,15 @@ function simFrame() {
   coolant.setProgramState({ flood: s.flood, tsc: s.tsc });
   coolant.update(FRAME);
   fluid.setColliderUniforms(s.uniforms);
-  fluid.setEmitters(coolant.emitters({ linkVelocity: () => headVel }));
+  const ems = coolant.emitters({ linkVelocity: () => headVel }).map((e) => ({ ...e, pos: [...e.pos], dir: [...e.dir] }));
+  // cutter spray: while the spindle turns, a share of what reaches the tool leaves as a radial fan of droplets
+  const wet = ems.reduce((a, e) => a + e.rate, 0);
+  if (wet > 0 && s.spindleRpm > 500) {
+    const tip = s.toolTip;
+    ems.push({ pos: [tip[0], tip[1] + 0.012, tip[2]], dir: [0, 1, 0], speed: fluid.info.maxSpeed * 0.9, radius: 0.016,
+      rate: wet * SPRAY / (1 - SPRAY), fan: 0.95, carrier: headVel });
+  }
+  fluid.setEmitters(ems);
   fluid.step(FRAME);
   simFrames++;
 }

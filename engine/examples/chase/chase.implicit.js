@@ -31,13 +31,21 @@ const world = createWorld({
   objects: [
     { id: 'worm', fn: worm.fn, shadowFn: worm.shadowFn, bound: worm.initialBound },
     { id: 'target', fn: 'chTarget', shadowFn: 'chTargetShadow', bound: { center: [0, 0.6, 0], radius: 1.35 } },
-    { id: 'fx', fn: 'chFx', shadowFn: 'chFxShadow', bound: { center: [0, 1, 0], radius: 1 } },
+    { id: 'fx', fn: 'chFx', shadowFn: 'chFxShadow', cut: true, bound: { center: [0, 1, 0], radius: 1 } },
   ],
 });
 
 const layers = chaseLayers();
 
 const FXN = 72;
+// spray grains are uploaded in FXG groups of FXK slots, one bound sphere each (fxGrp), and the groups in FXS runs of FXM with
+// one bound sphere per run (fxSup). The groups are the leaves of a median split of the burst (fxCluster: halve along the
+// longest axis of the grains' box, down to FXS runs, then each run into its FXM groups), so a run and a group are compact
+// in space. chFx skips a run, then a group, whose sphere is no nearer than the best so far: every grain of it lies inside
+// the sphere, so none can lower the minimum. "Best so far" starts at the distance the world already holds at the point
+// (the world's cut: 'cut' object option), so where the sand or the worm is nearer than every grain no grain is evaluated;
+// the world's minimum is the same either way
+const FXG = 12, FXK = FXN / FXG, FXM = 3, FXS = FXG / FXM;
 
 const FX_GLSL = /* glsl */ `
 vec3 chSandAlbedo(vec3 pos) {
@@ -59,19 +67,31 @@ vec3 chGradeHide(float id, vec3 alb) {
   if (id > 10.5 && id < 11.5) hide = mix(hide, chPalMaw, 0.78);
   return hide;
 }
-vec2 chFx(vec3 p) {
-  float d = 12.0;
-  for (int i = ENGINE_ZERO; i < ${FXN}; i++) {
-    if (fxPos[i].w <= 0.004) continue;
-    d = min(d, length(p - fxPos[i].xyz) - fxPos[i].w);
+vec2 chFx(vec3 p, float cut) {
+  float d = min(12.0, cut);
+  for (int s = ENGINE_ZERO; s < ${FXS}; s++) {
+    if (fxSup[s].w < 0.0 || length(p - fxSup[s].xyz) - fxSup[s].w >= d) continue;
+    for (int g = s * ${FXM}; g < (s + 1) * ${FXM}; g++) {
+      if (fxGrp[g].w < 0.0 || length(p - fxGrp[g].xyz) - fxGrp[g].w >= d) continue;
+      for (int i = g * ${FXK}; i < (g + 1) * ${FXK}; i++) {
+        if (fxPos[i].w <= 0.004) continue;
+        d = min(d, length(p - fxPos[i].xyz) - fxPos[i].w);
+      }
+    }
   }
   return vec2(d, 4.0);
 }
-float chFxShadow(vec3 p) {
-  float d = 12.0;
-  for (int i = ENGINE_ZERO; i < ${FXN}; i++) {
-    if (fxPos[i].w <= 0.004) continue;
-    d = min(d, length(p - fxPos[i].xyz) - fxPos[i].w * 0.65);
+float chFxShadow(vec3 p, float cut) {
+  float d = min(12.0, cut);
+  for (int s = ENGINE_ZERO; s < ${FXS}; s++) {
+    if (fxSup[s].w < 0.0 || length(p - fxSup[s].xyz) - fxSup[s].w >= d) continue;
+    for (int g = s * ${FXM}; g < (s + 1) * ${FXM}; g++) {
+      if (fxGrp[g].w < 0.0 || length(p - fxGrp[g].xyz) - fxGrp[g].w >= d) continue;
+      for (int i = g * ${FXK}; i < (g + 1) * ${FXK}; i++) {
+        if (fxPos[i].w <= 0.004) continue;
+        d = min(d, length(p - fxPos[i].xyz) - fxPos[i].w * 0.65);
+      }
+    }
   }
   return d;
 }
@@ -150,6 +170,38 @@ vec4 atmosphere(vec3 ro, vec3 rd, float tHit, Env e) {
 `;
 
 const fxBuf = new Float32Array(FXN * 4);
+const fxGrpBuf = new Float32Array(FXG * 4);
+const fxSupBuf = new Float32Array(FXS * 4);
+
+// Split the grains into k parts of at most FXK each (k * FXK slots hold them all): sort along the longest axis of their
+// box and cut in proportion, recursively. Parts come out in tree order, so consecutive parts are neighbours in space.
+function fxCluster(items, k) {
+  if (k === 1) return [items];
+  const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (const q of items) { lo[0] = Math.min(lo[0], q.x); lo[1] = Math.min(lo[1], q.y); lo[2] = Math.min(lo[2], q.z); hi[0] = Math.max(hi[0], q.x); hi[1] = Math.max(hi[1], q.y); hi[2] = Math.max(hi[2], q.z); }
+  const e = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+  const ax = e[0] >= e[1] && e[0] >= e[2] ? 'x' : (e[1] >= e[2] ? 'y' : 'z');
+  const sorted = items.slice().sort((a, b) => a[ax] - b[ax]);
+  const k1 = k >> 1, n1 = Math.ceil(sorted.length * k1 / k);
+  return fxCluster(sorted.slice(0, n1), k1).concat(fxCluster(sorted.slice(n1), k - k1));
+}
+// bound sphere (centre of the box, radius over the grains + their radius) of fxBuf slots [i0, i1) into out[o..o+3]; w < 0: empty
+function fxSphere(i0, i1, out, o) {
+  const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  let n = 0, rad = -1;
+  for (let i = i0; i < i1; i++) {
+    if (fxBuf[i * 4 + 3] <= 0) continue;
+    n++;
+    for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], fxBuf[i * 4 + a]); hi[a] = Math.max(hi[a], fxBuf[i * 4 + a]); }
+  }
+  const c = n ? [0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1]), 0.5 * (lo[2] + hi[2])] : [0, 0, 0];
+  for (let i = i0; i < i1; i++) {
+    if (fxBuf[i * 4 + 3] <= 0) continue;
+    rad = Math.max(rad, Math.hypot(fxBuf[i * 4] - c[0], fxBuf[i * 4 + 1] - c[1], fxBuf[i * 4 + 2] - c[2]) + fxBuf[i * 4 + 3]);
+  }
+  if (n) rad += 1e-3;   // float rounding: the sphere must hold its grains in single precision too
+  out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = rad;
+}
 
 function onFrame(ctx) {
   const p = ctx.params || {};
@@ -213,11 +265,22 @@ function onFrame(ctx) {
   let fxC = [0, 0, 0], fxR = 0, nFx = 0;
   for (let i = 0; i < parts.length && i < FXN; i++) {
     const q = parts[i];
-    fxBuf[i * 4] = q.x; fxBuf[i * 4 + 1] = q.y; fxBuf[i * 4 + 2] = q.z; fxBuf[i * 4 + 3] = Math.min(0.10, Math.max(0.004, q.r));
     fxC[0] += q.x; fxC[1] += q.y; fxC[2] += q.z; nFx++;
   }
   if (nFx) {
     fxC = fxC.map((v) => v / nFx);
+    // slots by group (the field is a min over the grains: their order does not matter); unused slots stay 0 (skipped)
+    const groups = fxCluster(parts.slice(0, nFx), FXG);
+    for (let g = 0; g < FXG; g++) {
+      for (let j = 0; j < groups[g].length; j++) {
+        const q = groups[g][j], i = g * FXK + j;
+        fxBuf[i * 4] = q.x; fxBuf[i * 4 + 1] = q.y; fxBuf[i * 4 + 2] = q.z; fxBuf[i * 4 + 3] = Math.min(0.10, Math.max(0.004, q.r));
+      }
+    }
+  }
+  for (let g = 0; g < FXG; g++) fxSphere(g * FXK, (g + 1) * FXK, fxGrpBuf, g * 4);
+  for (let u = 0; u < FXS; u++) fxSphere(u * FXM * FXK, (u + 1) * FXM * FXK, fxSupBuf, u * 4);
+  if (nFx) {
     for (let i = 0; i < nFx; i++) {
       fxR = Math.max(fxR, Math.hypot(parts[i].x - fxC[0], parts[i].y - fxC[1], parts[i].z - fxC[2]) + parts[i].r + 0.4);
     }
@@ -234,6 +297,8 @@ function onFrame(ctx) {
   worm.upload(set);
   set('chGait', tg.hide || s.caught ? 0 : s.t * (4.2 + tg.speed * 1.6));
   set('fxPos', fxBuf);
+  set('fxGrp', fxGrpBuf);
+  set('fxSup', fxSupBuf);
   // linear sandstone / crease / throat, shared with the worm kit
   set('chPalSand', [0.58, 0.34, 0.14]);
   set('chPalCrease', [0.16, 0.07, 0.025]);
@@ -276,6 +341,8 @@ export default {
       ...worm.uniforms,
       chGait: { type: 'float' },
       fxPos: { type: 'vec4', count: FXN },
+      fxGrp: { type: 'vec4', count: FXG },
+      fxSup: { type: 'vec4', count: FXS },
       chPalSand: { type: 'vec3' },
       chPalCrease: { type: 'vec3' },
       chPalMaw: { type: 'vec3' },

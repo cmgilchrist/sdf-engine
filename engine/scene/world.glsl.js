@@ -33,7 +33,7 @@
 const ident = (s) => String(s).replace(/[^A-Za-z0-9_]/g, '_');
 
 /**
- * @param {{ maxObjects: number, objects: { id: string, fn: string, shadowFn?: string }[], terrainGlsl?: string|null,
+ * @param {{ maxObjects: number, objects: { id: string, fn: string, shadowFn?: string, cut?: boolean }[], terrainGlsl?: string|null,
  *           sceneRay?: boolean }} o
  * @returns {{ head: string, body: string }}
  */
@@ -63,9 +63,11 @@ vec3 worldDirToLocal(int i, vec3 d) { return worldQuatInvRot(objQuat[i], d); }
 
   // one straight-line block per object (each object is its own function: no loop, no dynamic dispatch)
   const objBlock = (ob, i, shadow) => {
+    // cut objects also get the distance the world holds so far (local units): see createWorld, objects[].cut
+    const cut = ob.cut ? `, d / objPosScale[${i}].w` : '';
     const call = shadow
-      ? (ob.shadowFn ? `${ob.shadowFn}(worldToLocal(${i}, p))` : `${ob.fn}(worldToLocal(${i}, p)).x`)
-      : `${ob.fn}(worldToLocal(${i}, p))`;
+      ? (ob.shadowFn ? `${ob.shadowFn}(worldToLocal(${i}, p)${cut})` : `${ob.fn}(worldToLocal(${i}, p)${cut}).x`)
+      : `${ob.fn}(worldToLocal(${i}, p)${cut})`;
     return shadow
       ? `  { float s = worldSkip(${i}, p); if (s < 0.0) s = ${call} * objPosScale[${i}].w; d = min(d, s); }   // ${ob.id}`
       : `  { float s = worldSkip(${i}, p);   // ${ob.id}

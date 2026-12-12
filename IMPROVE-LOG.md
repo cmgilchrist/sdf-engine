@@ -102,3 +102,21 @@ Live follow rig through breach, chase and strike (t 8-20), accumulation pass GPU
 - Rejected: lazy angle, packed chord length (within 1 %).
 - New tool engine/tools/frame-sweep.mjs: moving-frame GPU time per animation time, min of N passes. It shows what phase-averaged probes hid: in the follow view the breach (t 4-7) and the dive (t 19.5-21.5) cost 25-38 ms at native 1080p, the strike 16-19 ms, the rest 13-15 ms.
 
+
+## Round 5 (in progress): spray grains
+- Checkpoint 00:35: committed f74f425 (round 4). Breach/dive cost traced to the spray (66-72 grains under one bound sphere that fills the view: ~1000-1350 grain tests per pixel). Candidate r5/03 (grains in 6 bound groups + spray starts from the world's current distance, exact): RTX follow view, breach t 3.5-7.5 mean 29.8 -> 21.2 ms (worst 41.4 -> 30.5), dive t 19-22 mean 22.2 -> 14.0 ms (worst 29.4 -> 18.0). Box gate running. Round 6 session (finer grain groups, strike shadow/worm skips) running.
+- Checkpoint 00:55: r5/03 full-chase RTX sweep (native 1080p High, moving frames, min of 3): follow mean 16.1 -> 13.9 ms (62 -> 72 fps), worst 38.1 -> 28.6 ms (breach t 6); wide mean 18.6 -> 16.1 ms; director mean 19.6 -> 17.0 ms. Catalog refresh finished (214 sections, 307 pages, unexplained 24 -> 13; all 24 earlier items confirmed fixed).
+
+## Round 5: spray grains (breach and dive)
+- Cause of the breach (t 4-7) and dive (t 19.5-22) peaks: 66-72 spray grains under one bound sphere that fills the view, ~1000-1350 grain tests per pixel. Kept, both exact (the spray field is a minimum over grains; a skipped group cannot lower it): grains grouped by JS each frame into a two-level bound hierarchy (4 x 3 groups of 6), and the spray starts from the distance the world already holds at the point (new optional world-object flag `cut: true`; objects without it generate the same GLSL). RTX gate (Chrome/Vulkan, all 18 scenes + chase t 5.5 and t 20): 0.000 / 0.000.
+- Rejected: dropping the spray per ray range (changes the primary step sequence, gate fail), worm empty-zone mask (strike 20 % slower), worm tap mask (no gain).
+
+RTX, native 1920x1080, High, moving frames, TAA off, min of 3 sweeps (ms per frame; fps in brackets):
+
+| chase, follow view | round 4 | round 5 |
+|---|---|---|
+| whole run, mean | 16.1 (62) | 13.6 (73) |
+| breach t 3.5-7.5, mean / worst | 29.8 / 41.4 | 19.3 / 24.3 |
+| dive t 19-22, mean / worst | 22.2 / 29.4 | 13.7 / 19.8 |
+| strike t 12-16, mean / worst | 16.6 / 19.0 | 16.4 / 19.1 (unchanged; no spray there) |
+

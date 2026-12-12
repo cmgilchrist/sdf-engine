@@ -11,6 +11,10 @@
 //     objects: [                           // each object = one GLSL function in its LOCAL frame (metres):
 //       { id: 'worm', fn: 'wormSDF', bound: { center: [0, 0.5, 0], radius: 3 } },   // vec2 wormSDF(vec3 pLocal) -> (dist, matId)
 //       { id: 'car',  fn: 'carSDF',  bound: { center: [0, 0.4, 0], radius: 1.2 }, shadowFn: 'carShadow' },  // optional float proxy
+//       // cut: true -> the functions take (vec3 pLocal, float cut), cut = the distance the world holds so far at the point
+//       // (terrain and the objects listed before; local units). A value >= cut is never used, so the function may stop early
+//       // and return anything >= cut there; below cut it must return its exact value (same image, less work). List such
+//       // objects last.
 //     ],
 //     sceneRay: true,                      // false: emit no per-ray hook (no per-ray culling, or the model calls worldSceneRay)
 //   });

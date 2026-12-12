@@ -1,0 +1,18 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>SDF engine · splats</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  canvas{display:block}
+  #hud{position:fixed;left:12px;bottom:12px;color:#e8e4dc;font:12px/1.45 ui-monospace,monospace;
+    background:rgba(0,0,0,.45);padding:8px 10px;border-radius:6px;max-width:420px;user-select:none}
+  #hud button, #hud select, #hud input[type=number]{font:inherit;margin:0 4px 4px 0}
+  #hud .row{margin-top:4px}
+  #drop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+    background:rgba(0,0,0,.55);color:#fff;font:16px/1.4 system-ui,sans-serif;pointer-events:none}
+</style>
+<script type="importmap">{"imports":{"three":"../../node_modules/three/build/three.module.js","three/addons/":"../../node_modules/three/examples/jsm/","three/examples/jsm/":"../../node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<div id="hud"></div>
+<div id="drop">Drop a .ply or .splat</div>
+<script type="module" src="./preview.js"></script>
+</body></html>

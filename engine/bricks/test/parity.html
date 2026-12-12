@@ -1,0 +1,246 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>brick parity</title></head><body>
+<script type="module">
+import { bakeBrickMap, bakeBrickMapGPU, sampleBrick, brickSampleGLSL } from '../index.js';
+import { hashU32, makeField } from '../../examples/bricks/field.js';
+
+const out = { errors: [] };
+function fail(m) { out.errors.push(m); }
+
+function compile(gl, fs) {
+  const vs = `#version 300 es
+in vec2 a;
+void main() { gl_Position = vec4(a, 0.0, 1.0); }
+`;
+  const sh = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s).slice(0, 1800));
+    return s;
+  };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(p, 0, 'a');
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p).slice(0, 1800));
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  return p;
+}
+
+function tex2d(gl, w, h, data, internal, format, type) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
+  return t;
+}
+
+function tex3d(gl, size, data) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_3D, t);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+  gl.texImage3D(gl.TEXTURE_3D, 0, gl.R32F, size[0], size[1], size[2], 0, gl.RED, gl.FLOAT, data);
+  return t;
+}
+
+try {
+  const canvas = document.createElement('canvas');
+  const gl = canvas.getContext('webgl2', { antialias: false });
+  if (!gl) throw new Error('no webgl2');
+  if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('no EXT_color_buffer_float');
+
+  const sphere = (x, y, z) => Math.hypot(x, y, z) - 0.75;
+  const cpu = bakeBrickMap(sphere, {
+    bounds: { min: [-1.3, -1.3, -1.3], max: [1.3, 1.3, 1.3] },
+    voxel: 0.16, brick: 4, apron: 1, bits: 16, levels: 2, lip: 1, bandVoxels: 6, guard: 1e-5, pad: 1,
+  });
+  const src = brickSampleGLSL(cpu);
+  const fs = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp sampler3D;
+uniform sampler2D brkAtlas;
+uniform sampler3D brkIndir;
+uniform sampler3D brkFeat;
+uniform sampler3D brkAnch;
+uniform float brkAtlasReady;
+uniform float brkIndirReady;
+uniform float brkFeatReady;
+uniform float brkAnchReady;
+uniform sampler2D uPts;
+out vec4 o;
+${src}
+void main() {
+  vec3 p = texelFetch(uPts, ivec2(gl_FragCoord.xy), 0).xyz;
+  o = vec4(brkSample(p, 0.0), 0.0, 0.0, 1.0);
+}
+`;
+  const tri = gl.createBuffer();
+  function bindTri() {
+    gl.bindBuffer(gl.ARRAY_BUFFER, tri);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  }
+  const prog = compile(gl, fs);
+  const g = cpu.gpu;
+  const atlas = tex2d(gl, g.atlasW, g.atlasH, g.atlas, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
+  const indir = tex3d(gl, g.size3, g.indir);
+  const feat = tex3d(gl, g.size3, g.feat);
+  const anch = tex3d(gl, g.size3, g.anch);
+
+  const pts = [];
+  for (let z = -1.4; z <= 1.4; z += 0.35) {
+    for (let y = -1.4; y <= 1.4; y += 0.35) {
+      for (let x = -1.4; x <= 1.4; x += 0.35) pts.push(x, y, z);
+    }
+  }
+  const n = pts.length / 3;
+  const cols = 64;
+  const rows = Math.ceil(n / cols);
+  const upload = new Float32Array(cols * rows * 4);
+  for (let i = 0; i < n; i++) { upload[i * 4] = pts[i * 3]; upload[i * 4 + 1] = pts[i * 3 + 1]; upload[i * 4 + 2] = pts[i * 3 + 2]; }
+  const uPts = tex2d(gl, cols, rows, upload, gl.RGBA32F, gl.RGBA, gl.FLOAT);
+  const dst = tex2d(gl, cols, rows, null, gl.RGBA32F, gl.RGBA, gl.FLOAT);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dst, 0);
+  gl.viewport(0, 0, cols, rows);
+  gl.useProgram(prog);
+  bindTri();
+  const bind = (unit, target, tex) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, tex); };
+  bind(0, gl.TEXTURE_2D, atlas);
+  bind(1, gl.TEXTURE_3D, indir);
+  bind(2, gl.TEXTURE_3D, feat);
+  bind(3, gl.TEXTURE_3D, anch);
+  bind(4, gl.TEXTURE_2D, uPts);
+  gl.uniform1i(gl.getUniformLocation(prog, 'brkAtlas'), 0);
+  gl.uniform1i(gl.getUniformLocation(prog, 'brkIndir'), 1);
+  gl.uniform1i(gl.getUniformLocation(prog, 'brkFeat'), 2);
+  gl.uniform1i(gl.getUniformLocation(prog, 'brkAnch'), 3);
+  gl.uniform1i(gl.getUniformLocation(prog, 'uPts'), 4);
+  gl.uniform1f(gl.getUniformLocation(prog, 'brkAtlasReady'), 1);
+  gl.uniform1f(gl.getUniformLocation(prog, 'brkIndirReady'), 1);
+  gl.uniform1f(gl.getUniformLocation(prog, 'brkFeatReady'), 1);
+  gl.uniform1f(gl.getUniformLocation(prog, 'brkAnchReady'), 1);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const px = new Float32Array(cols * rows * 4);
+  gl.readPixels(0, 0, cols, rows, gl.RGBA, gl.FLOAT, px);
+  let maxAbs = 0;
+  let worst = null;
+  for (let i = 0; i < n; i++) {
+    const cpuD = sampleBrick(cpu, pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2], { lod: false });
+    const gpuD = px[i * 4];
+    const ad = Math.abs(gpuD - cpuD);
+    if (ad > maxAbs) { maxAbs = ad; worst = { i, cpuD, gpuD, p: [pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]] }; }
+  }
+  out.sampleMaxAbs = maxAbs;
+  out.sampleWorst = worst;
+  if (!(maxAbs < 2e-3)) fail(`glsl sample differs from CPU by ${maxAbs}`);
+
+  const gpuMap = bakeBrickMapGPU(gl, {
+    bounds: { min: [-1.3, -1.3, -1.3], max: [1.3, 1.3, 1.3] },
+    voxel: 0.2, brick: 4, apron: 1, bits: 8, levels: 1, lip: 1, bandVoxels: 6, guard: 1e-5, pad: 1,
+    glsl: `float brkField(vec3 p) { return length(p) - 0.75; }`,
+    fn: 'brkField',
+  });
+  let over = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const e = sphere(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]);
+    if (e < -1e-3) continue;
+    const s = sampleBrick(gpuMap, pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2], { lod: false });
+    over = Math.max(over, s - e);
+  }
+  out.gpuBakeOver = over;
+  if (!(over <= 1e-3)) fail(`gpu bake overestimates by ${over}`);
+
+  const small = makeField({ cols: 3, rows: 2, spacing: 2.4 });
+  const hfs = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp sampler3D;
+out vec4 o;
+${small.glslBake}
+void main() {
+  int ix = int(gl_FragCoord.x);
+  int iy = int(gl_FragCoord.y);
+  float x = (float(ix) - 8.0) * 0.4;
+  float y = (float(iy) - 4.0) * 0.35;
+  o = vec4(fieldFast(vec3(x, y, 0.2)), fldHash01(uint(ix)), 0.0, 1.0);
+}
+`;
+  const hp = compile(gl, hfs);
+  const ht = tex2d(gl, 16, 8, null, gl.RGBA32F, gl.RGBA, gl.FLOAT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, ht, 0);
+  out.fieldFb = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  gl.viewport(0, 0, 16, 8);
+  gl.disable(gl.SCISSOR_TEST);
+  gl.clearColor(0.25, 0.5, 0.75, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  while (gl.getError()) {}
+  gl.useProgram(hp);
+  bindTri();
+  const uBase = gl.getUniformLocation(hp, 'uBase');
+  if (uBase) gl.uniform1i(uBase, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const hx = new Float32Array(16 * 8 * 4);
+  gl.readPixels(0, 0, 16, 8, gl.RGBA, gl.FLOAT, hx);
+  out.fieldPx0 = [hx[0], hx[1], hx[2], hx[3]];
+  out.glError = gl.getError();
+  let fieldMax = 0;
+  let hashBad = 0;
+  let hashSample = null;
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 16; x++) {
+      const pxX = (x - 8) * 0.4;
+      const py = (y - 4) * 0.35;
+      const cpuF = small.evalFast(pxX, py, 0.2);
+      const gpuF = hx[(y * 16 + x) * 4];
+      const ad = Math.abs(gpuF - cpuF);
+      if (ad > fieldMax) fieldMax = ad;
+      const hcpu = (hashU32(x) >>> 8) / 16777216;
+      const hgpu = hx[(y * 16 + x) * 4 + 1];
+      if (Math.abs(hcpu - hgpu) > 1e-7) {
+        hashBad++;
+        if (!hashSample) hashSample = { x, y, hcpu, hgpu, gpuF, cpuF };
+      }
+    }
+  }
+  out.fieldMaxAbs = fieldMax;
+  out.hashBad = hashBad;
+  out.hashSample = hashSample;
+  if (!(fieldMax < 2e-4)) fail(`gpu field differs by ${fieldMax}`);
+  if (hashBad) fail(`hash mismatches ${hashBad}, first ${JSON.stringify(hashSample)}`);
+
+  const live = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp sampler3D;
+#define ENGINE_ZERO 0
+out vec4 o;
+${small.glslLive}
+void main() { o = vec4(fieldSlow(vec3(0.2, 0.4, 0.1)), fieldFast(vec3(0.2, 0.4, 0.1)), 0.0, 1.0); }
+`;
+  compile(gl, live);
+  out.compileLive = 'ok';
+} catch (e) {
+  fail(String(e && e.stack || e));
+}
+window.__parity = out;
+</script>
+</body></html>

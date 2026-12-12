@@ -472,10 +472,26 @@ void main() {
 }`;
 
 // ---------------------------------------------------------------- render volume: smooth the splat, coarse occupancy
-// out: r = smoothed density rho* (1 = rest), g = aeration (0..1), b = speed (m/s)
+// out: r = smoothed density rho* (1 = rest) + the film sheet, g = aeration (0..1), b = speed (m/s), a = the particles'
+// density alone (shadows are cast by the particle liquid only: a sheet does not shade the wall it lies on)
+// Film sheet: where the thin film is thick (a draining wall, a wet top face) or particle liquid runs along the surface
+// (the film's flow cover) the surface is covered by a continuous layer of liquid. The film atlas (simulation grid)
+// holds the thickness, the cover (b) and the distance band of each node (g: 1 at the surface, 0 at 1.8 dx), so the sheet is a density that crosses the iso level uSheet * (film
+// thickness / cap) above the surface and ramps over 2 render cells (the march never steps over it). It adds to the
+// particles' density: the beads that run down a wet face become ripples of one sheet instead of separate blobs.
 export const SMOOTH_FS = HEAD + COMMON + /* glsl */ `
-uniform sampler2D uSplat;
+uniform sampler2D uSplat, uFilm;
+uniform float uSheet;      // sheet height (m) above the surface where the film is at its cap; 0 = no sheet
+uniform float uFilmMax, uIso, uFDx; uniform ivec3 uFN; uniform int uFTilesX;
 out vec4 o;
+vec4 filmAt(vec3 g) {
+  g = clamp(g, vec3(0.0), vec3(uFN) - 1.0);
+  float z0 = floor(g.z), fz = g.z - z0; int k0 = int(z0), k1 = min(k0 + 1, uFN.z - 1);
+  vec2 inv = 1.0 / vec2(textureSize(uFilm, 0));
+  vec2 a = (g.xy + 0.5 + vec2(float(k0 % uFTilesX) * float(uFN.x), float(k0 / uFTilesX) * float(uFN.y))) * inv;
+  vec2 b = (g.xy + 0.5 + vec2(float(k1 % uFTilesX) * float(uFN.x), float(k1 / uFTilesX) * float(uFN.y))) * inv;
+  return mix(texture(uFilm, a), texture(uFilm, b), fz);
+}
 void main() {
   ivec2 t = ivec2(gl_FragCoord.xy);
   vec3 g = vec3(atlasNode(t));
@@ -489,8 +505,46 @@ void main() {
     s += wk * 0.25 * (atlasLinear(uSplat, q + vec3(0.5, 0.5, 0.0)) + atlasLinear(uSplat, q + vec3(-0.5, 0.5, 0.0))
                     + atlasLinear(uSplat, q + vec3(0.5, -0.5, 0.0)) + atlasLinear(uSplat, q + vec3(-0.5, -0.5, 0.0)));
   }
-  float m = max(s.r, 1e-5);
-  o = vec4(s.r / uPpc, clamp(s.g / m, 0.0, 1.0), s.b / m, 1.0);
+  float m = max(s.r, 1e-5), rho = s.r / uPpc, sheet = 0.0;
+  if (uSheet > 0.0) {
+    vec4 f = filmAt(g * (uDx / uFDx));
+    float tn = max(smoothstep(0.25, 0.85, f.r / uFilmMax), f.b);
+    if (tn > 0.0 && f.g > 0.0) {
+      float d = (1.0 - f.g) * 1.8 * uFDx;      // distance to the surface (m)
+      sheet = uIso * smoothstep(0.0, 0.3, tn) * clamp((uSheet * tn - d) / (2.0 * uDx) + 1.0, 0.0, 2.0);
+    }
+  }
+  o = vec4(rho + sheet, clamp(s.g / m, 0.0, 1.0), s.b / m, rho);
+}`;
+// Distance to the particle liquid (shadow / AO rays): a separable squared-distance transform on a grid of 2 dx cells,
+// uRadius cells far. Pass 0 seeds the cells that hold any particle density (squared distance 0, else far); passes 1-3
+// take min(d2(x + i) + i^2) along x, y, z; the last one writes metres. Sampled trilinearly by the renderer: a smooth
+// field, no cell of it shows in the shading.
+export const DIST_FS = HEAD + COMMON + /* glsl */ `
+uniform sampler2D uSrc;    // pass 0: the density volume (a = particle density); passes 1-3: squared distances (cells)
+uniform ivec3 uDN; uniform int uDTilesX, uPass, uVS, uRadius; uniform float uCell;
+out vec4 o;
+void main() {
+  ivec2 t = ivec2(gl_FragCoord.xy);
+  ivec2 tile = t / uDN.xy;
+  ivec3 c = ivec3(t - tile * uDN.xy, tile.x + tile.y * uDTilesX);
+  if (c.z >= uDN.z) { o = vec4(0.0); return; }
+  if (uPass == 0) {
+    // the render-volume nodes within one simulation cell of this node: bilinear taps between the nodes, every slice
+    float m = 0.0;
+    vec3 g0 = vec3(c * 2 * uVS);
+    for (int k = ZERO - uVS; k <= uVS; k++) for (int j = ZERO - uVS; j < uVS; j++) for (int i = ZERO - uVS; i < uVS; i++)
+      m = max(m, atlasLinear(uSrc, g0 + vec3(float(i) + 0.5, float(j) + 0.5, float(k))).a);
+    o = vec4(m > 1e-3 ? 0.0 : 1e4, 0.0, 0.0, 1.0); return;
+  }
+  ivec3 ax = uPass == 1 ? ivec3(1, 0, 0) : uPass == 2 ? ivec3(0, 1, 0) : ivec3(0, 0, 1);
+  float d2 = 1e4;
+  for (int i = ZERO - uRadius; i <= uRadius; i++) {
+    ivec3 q = c + ax * i;
+    if (any(lessThan(q, ivec3(0))) || any(greaterThanEqual(q, uDN))) continue;
+    d2 = min(d2, texelFetch(uSrc, ivec2(q.x + (q.z % uDTilesX) * uDN.x, q.y + (q.z / uDTilesX) * uDN.y), 0).r + float(i * i));
+  }
+  o = vec4(uPass == 3 ? min(sqrt(d2), float(uRadius) + 1.0) * uCell : d2, 0.0, 0.0, 1.0);
 }`;
 // coarse occupancy (blocks of uBlock render-volume cells per axis, dilated by one block): max density, lets rays skip
 // empty space. Pass 0: maximum over the block's own nodes; pass 1: maximum over the 3x3x3 neighbouring blocks.
@@ -535,16 +589,18 @@ uniform sampler2D uP, uV;
 uniform int uTarget;
 uniform vec4 uHfRect; uniform float uPVol, uHfCell;
 uniform float uWetOnly;    // film: alive particles close to a surface also leave wetness
-flat out vec4 vOut;
+flat out vec4 vOut; flat out float vSize;
 void main() {
   ivec2 tc = ivec2(gl_VertexID % uPSize.x, gl_VertexID / uPSize.x);
   vec4 P = texelFetch(uP, tc, 0), V = texelFetch(uV, tc, 0);
-  gl_PointSize = 1.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vOut = vec4(0.0);
+  gl_PointSize = 1.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vOut = vec4(0.0); vSize = 1.0;
   if (uTarget == 0) {
     float depth = uPVol / (uHfCell * uHfCell);
     if (P.w < -1.5 && P.w > -2.5) vOut = vec4(depth, depth * length(V.xyz), 0.0, 0.0);
     else if (P.w >= 0.0 && V.w < 0.0) vOut = vec4(-depth, 0.0, 0.0, 0.0);
     else return;
+    // a 5x5 tent of columns per particle: a landing drop is a smooth bump, not a one-column spike with a ring of dots
+    gl_PointSize = vSize = 5.0;
     gl_Position = vec4((P.xz - uHfRect.xy) / uHfRect.zw * 2.0 - 1.0, 0.0, 1.0);
   } else {
     if (!(P.w < -2.5)) return;
@@ -555,8 +611,13 @@ void main() {
   }
 }`;
 export const DEPOSIT_FS = HEAD + /* glsl */ `
-flat in vec4 vOut; out vec4 o;
-void main() { o = vOut; }`;
+flat in vec4 vOut; flat in float vSize; out vec4 o;
+void main() {
+  if (vSize < 1.5) { o = vOut; return; }
+  float R = 0.5 * (vSize + 1.0);
+  vec2 w = max(1.0 - abs(gl_PointCoord - 0.5) * vSize / R, 0.0);   // tent over the point, weight sum R * R
+  o = vOut * (w.x * w.y / (R * R));
+}`;
 
 // ---------------------------------------------------------------- heightfield: terrain bake + virtual pipes
 // terrain: first surface of the STATIC scene field below the domain top, per heightfield texel (sphere traced downward)
@@ -663,7 +724,21 @@ uniform float uSpread;     // surface diffusion (m^2/s)
 uniform float uWetRef;     // deposited thickness (m) that wets a surface to 1 - 1/e
 uniform float uRivulet;    // rivulet spacing (m)
 uniform vec3 uGravity;
+uniform sampler2D uMass;   // MLS-MPM scatter target (a = particle mass per node, uPpc at rest density)
+uniform float uMassOn;
+uniform float uCoverTime;  // flow cover persistence (s)
 out vec4 o;
+// trilinear particle mass at node coordinates g (the scatter target is not filterable: 8 fetches)
+float massAt(vec3 g) {
+  g = clamp(g, vec3(0.0), vec3(uN) - 1.001);
+  ivec3 b = ivec3(floor(g)); vec3 f = g - vec3(b); float m = 0.0;
+  for (int i = ZERO; i < 8; i++) {
+    ivec3 c = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+    vec3 w = mix(1.0 - f, f, vec3(c));
+    m += w.x * w.y * w.z * texelFetch(uMass, atlasTexel(b + c), 0).a;
+  }
+  return m;
+}
 vec3 sdfGrad(vec3 p) {
   const vec2 k = vec2(1.0, -1.0); float e = uDx * 0.5;
   return normalize(k.xyy * fluidSdf(p + k.xyy * e) + k.yyx * fluidSdf(p + k.yyx * e) + k.yxy * fluidSdf(p + k.yxy * e) + k.xxx * fluidSdf(p + k.xxx * e));
@@ -714,7 +789,14 @@ void main() {
   w = clamp(w, 0.0, uFilmMax);
   // a draining sheet leaves its trail wet; the trail dries slowly
   wet = max(wet * exp(-uDry * uFrameDt), 1.0 - exp(-w / uWetRef));
-  o = vec4(w, 0.0, 0.0, clamp(wet, 0.0, 1.0));
+  // flow cover (b, 0..1): where particle liquid runs along the surface (more than a lone drop within ~1.5 dx). It
+  // spreads along the surface and outlasts the gaps between clumps (uCoverTime), so a face under a steady flow is
+  // covered without holes while a place that only catches a splash loses its cover again; the render volume draws
+  // the cover as a liquid sheet (SMOOTH_FS)
+  float cover = mix(max(f.b, here.b), ring.b, 0.5) * exp(-uFrameDt / uCoverTime);
+  if (uMassOn > 0.5) cover = max(cover, smoothstep(0.03, 0.2, massAt(gs) / uPpc));
+  // g: the node's place in the band (1 at / inside the surface, 0 at the band's edge)
+  o = vec4(w, clamp(1.0 - d / (1.8 * uDx), 0.0, 1.0), clamp(cover, 0.0, 1.0), clamp(wet, 0.0, 1.0));
 }`;
 
 // reset pass (n colour attachments: 5 for MLS-MPM, 2 for PBF)

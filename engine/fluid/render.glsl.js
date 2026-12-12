@@ -24,8 +24,11 @@ export const FLUID_RENDER_GLSL = /* glsl */ `
 #define FLUID_STEPS 128
 #endif
 #endif
-uniform sampler2D uFlVol;      // density atlas (render volume layout): r density (1 = rest), g aeration, b speed
-uniform sampler2D uFlCoarse;   // coarse occupancy atlas (1/4 resolution, dilated)
+uniform sampler2D uFlVol;      // density atlas (render volume layout): r density (1 = rest) + film sheet, g aeration, b speed, a particle density
+uniform sampler2D uFlCoarse;   // coarse occupancy atlas (1/4 resolution, dilated): lets the surface march skip empty blocks
+uniform sampler2D uFlDist;     // distance to the particle liquid (m), nodes 2 dx apart, filtered: shadow / AO rays
+uniform vec3 uFlDN;            // distance field nodes
+uniform vec4 uFlDGrid;         // distance field: cell (m), tilesX, margin (m), unused
 uniform sampler2D uFlHf;       // heightfield: r depth, g terrain height, b impact speed
 uniform sampler2D uFlFilm;     // film atlas: r thickness (m), a wetness
 uniform vec3 uFlBMin, uFlBMax, uFlN, uFlCN;
@@ -114,23 +117,34 @@ float fluidThickness(vec3 p, vec3 dir, float maxLen) {
   }
   return min(max(len, 0.5 * dx), maxLen);
 }
-// Conservative step bound toward the particle liquid for shadow / AO rays (the scene's mapShadow() takes the min with
-// its own field, so jets and splashes cast soft shadows). Empty coarse blocks are dilated by one block, so a whole
-// block is a safe step there; near the liquid the density gives a pseudo distance (negative inside).
+// Distance bound toward the particle liquid for shadow / AO rays (the scene's mapShadow() takes the min with its own
+// field, so jets and splashes cast soft shadows). Two filtered fields, no per-cell decision: far from the liquid the
+// distance transform (minus its margin), within ~2 render cells the density as a pseudo distance (negative inside).
+// Both are trilinear lookups, so the shadow follows the liquid's shape and its penumbra is smooth.
 float fluidShadowDist(vec3 p) {
   if (uFlOn < 0.5) return 1e3;
-  float cs = uFlGrid.x * 4.0;
-  vec3 ob = max(uFlBMin - p, p - (uFlBMin + (uFlN - 1.0) * uFlGrid.x));
-  float outside = max(ob.x, max(ob.y, ob.z));
-  if (outside > 0.0) return outside + cs * 0.5;
-  ivec3 c = clamp(ivec3(floor((p - uFlBMin) / cs)), ivec3(0), ivec3(uFlCN) - 1);
-  int ctx = int(uFlGrid.z);
-  float occ = texelFetch(uFlCoarse, ivec2(c.x + (c.z % ctx) * int(uFlCN.x), c.y + (c.z / ctx) * int(uFlCN.y)), 0).r;
-  if (occ < uFlGrid.w) return cs;
-  return (uFlGrid.w - fluidDensity(p)) * uFlVGrid.x * 2.0;
+  vec3 q = clamp(p, uFlBMin, uFlBMin + (uFlN - 1.0) * uFlGrid.x);
+  float outside = length(p - q);
+  float far = fluidAtlasLayout(uFlDist, q, uFlDN, uFlDGrid.x, uFlDGrid.y, 1.0 / vec2(textureSize(uFlDist, 0))).r - uFlDGrid.z;
+  float reach = 1.5 * uFlVGrid.x;          // a node that reads zero density is at least this far from the surface
+  if (far >= reach) return max(far, outside);
+  float d = fluidVolume(q).a, iso = uFlGrid.w;
+  float near = d < iso ? (1.0 - d / iso) * reach : (iso - d) * uFlVGrid.x * 2.0;
+  return max(max(far, near), outside);
 }
 // heightfield pool: the surface b + h above an opaque hit that lies under it
 vec3 fluidHf(vec2 xz) { return texture(uFlHf, (xz - uFlHfRect.xy) / uFlHfRect.zw).rgb; }
+// depth and impact speed filtered over ~5 columns (9 bilinear taps); columns on another terrain level (a table edge,
+// a T-slot) are left out. A thin layer is a few noisy columns deep: the filtered depth gives it one clean outline.
+vec3 fluidHfSmooth(vec2 xz, float ground) {
+  float e = 1.5 * uFlHfInfo.x, ws = 0.0; vec3 s = vec3(0.0);
+  for (int j = ENGINE_ZERO - 1; j <= 1; j++) for (int i = ENGINE_ZERO - 1; i <= 1; i++) {
+    vec3 h = fluidHf(xz + vec2(float(i), float(j)) * e);
+    float w = (i == 0 ? 2.0 : 1.0) * (j == 0 ? 2.0 : 1.0) * step(abs(h.g - ground), 1.5e-3);
+    s += w * h; ws += w;
+  }
+  return ws > 0.0 ? s / ws : vec3(0.0, ground, 0.0);
+}
 bool fluidPool(vec3 ro, vec3 rd, float tHit, out float t, out vec3 n, out float depth, out float fade, out float foam) {
   t = tHit; n = vec3(0.0, 1.0, 0.0); depth = 0.0; fade = 0.0; foam = 0.0;
   if (uFlHfInfo.z < 0.5 || tHit > 1e8) return false;
@@ -140,26 +154,24 @@ bool fluidPool(vec3 ro, vec3 rd, float tHit, out float t, out vec3 n, out float 
   vec2 size = vec2(textureSize(uFlHf, 0));
   vec3 hn = texelFetch(uFlHf, ivec2(clamp(uv * size, vec2(0.0), size - 1.0)), 0).rgb;
   vec3 hl = texture(uFlHf, uv).rgb;
-  // near a terrain step (table edge) the filtered terrain is a ramp: use the nearest column there
-  bool edge = abs(hl.g - hn.g) > 1.5e-3;
-  vec3 h = edge ? hn : hl;
-  if (h.r < uFlHfInfo.y * 0.5 || ph.y > h.g + h.r + 1e-4 || ph.y < h.g - 4e-3) return false;
-  float surf = h.g + h.r;
-  if (rd.y < -1e-3) {
-    t = (surf - ro.y) / rd.y;
-    if (!edge) { vec3 h2 = fluidHf((ro + rd * t).xz); if (abs(h2.g - h.g) < 1.5e-3) { surf = h2.g + h2.r; t = (surf - ro.y) / rd.y; h = h2; } }
-    t = clamp(t, max(tHit - 0.25, 0.0), tHit);
-  }
+  // near a terrain step (table edge) the filtered terrain is a ramp: use the nearest column's level there
+  float ground = abs(hl.g - hn.g) > 1.5e-3 ? hn.g : hl.g;
+  if (ph.y < ground - 4e-3) return false;
+  vec3 h = fluidHfSmooth(ph.xz, ground);
+  float md = uFlHfInfo.y;
+  if (h.r < md * 0.5 || ph.y > ground + h.r + 1e-4) return false;
+  float surf = ground + h.r;
+  if (rd.y < -1e-3) t = clamp((surf - ro.y) / rd.y, max(tHit - 0.25, 0.0), tHit);
   vec3 ps = ro + rd * t;
   depth = max(h.r, 1e-5);
-  float e = uFlHfInfo.x;
+  float e = 2.0 * uFlHfInfo.x;
   vec3 hx0 = fluidHf(ps.xz - vec2(e, 0.0)), hx1 = fluidHf(ps.xz + vec2(e, 0.0)), hz0 = fluidHf(ps.xz - vec2(0.0, e)), hz1 = fluidHf(ps.xz + vec2(0.0, e));
   vec2 gr = vec2((hx1.r + hx1.g) - (hx0.r + hx0.g), (hz1.r + hz1.g) - (hz0.r + hz0.g)) / (2.0 * e);
-  // terrain steps are not liquid slopes
-  gr *= step(max(abs(hx1.g - hx0.g), abs(hz1.g - hz0.g)), 1.5e-3);
+  // terrain steps are not liquid slopes; a layer near the minimum depth lies flat (a sheen, no ripples of its own)
+  gr *= step(max(abs(hx1.g - hx0.g), abs(hz1.g - hz0.g)), 1.5e-3) * smoothstep(md, md * 4.0, h.r);
   n = normalize(vec3(-gr.x, 1.0, -gr.y));
-  fade = smoothstep(uFlHfInfo.y * 0.5, uFlHfInfo.y * 2.5, h.r);
-  foam = clamp(h.b / max(uFlHfInfo.w, 1e-3) - 0.3, 0.0, 1.0);
+  fade = smoothstep(md * 0.6, md * 1.6, h.r);
+  foam = clamp(h.b / max(uFlHfInfo.w, 1e-3) - 0.3, 0.0, 1.0) * smoothstep(md * 1.5, md * 5.0, h.r);
   return fade > 0.0;
 }
 // thin film: a wet layer on the scene's surfaces. Subtle by design: wet darkening + a smoother, slightly stronger

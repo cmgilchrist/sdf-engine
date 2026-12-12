@@ -14,7 +14,7 @@ import { createGpuTimers } from '../render/gpu.js';
 import { SPLAT_VERT, SPLAT_FRAG, COMBINE_VERT, COMBINE_FRAG } from './splat.glsl.js';
 import { packData, packSh, TEX_W } from './pack.js';
 import { createSorter } from './sort.js';
-import { splatPreset } from './presets.js';
+import { splatPreset, MAX_RADIUS_PX, SPLAT_NEAR, SPLAT_NEAR_FADE } from './presets.js';
 import { makeTransform, transformPoint } from './transform.js';
 import { projectSplat } from './project.js';
 import { quat } from '../scene/quat.js';
@@ -146,7 +146,8 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
     uTanHalfFov: { value: 0.5 }, uAspect: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) },
     uScale: { value: new THREE.Vector3(1, 1, 1) }, uRot: { value: new THREE.Vector4(0, 0, 0, 1) },
     uTrans: { value: new THREE.Vector3() },
-    uSigma: { value: preset.sigma }, uMaxRadius: { value: preset.maxRadius }, uLowPass: { value: 0.3 },
+    uSigma: { value: preset.sigma }, uMaxRadius: { value: MAX_RADIUS_PX }, uLowPass: { value: 0.3 },
+    uNear: { value: SPLAT_NEAR }, uNearFade: { value: SPLAT_NEAR_FADE },
     uDepth: { value: blank }, uFull: { value: new THREE.Vector2(1, 1) }, uView: { value: new THREE.Vector2(1, 1) },
     uDepthBias: { value: preset.depthBias }, uDepthSlope: { value: preset.depthSlope },
     uExposure: { value: 1 },
@@ -261,7 +262,8 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
 
   function applyPresetNumbers() {
     splatU.uSigma.value = preset.sigma;
-    splatU.uMaxRadius.value = preset.maxRadius;
+    splatU.uNear.value = preset.near ?? SPLAT_NEAR;
+    splatU.uNearFade.value = Math.max(preset.nearFade ?? SPLAT_NEAR_FADE, splatU.uNear.value + 1e-4);
     splatU.uDepthBias.value = preset.depthBias;
     splatU.uDepthSlope.value = preset.depthSlope;
     sortHoldMs = preset.sortHoldMs | 0;
@@ -464,6 +466,7 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
       splatU.uTanHalfFov.value = cam.tan;
       splatU.uAspect.value = cam.aspect;
       splatU.uRes.value.set(w, h);
+      splatU.uMaxRadius.value = Math.min(MAX_RADIUS_PX, preset.maxRadius * h);
       splatU.uDepth.value = exp.depth;
       splatU.uFull.value.set(w, h);
       splatU.uView.value.set(exp.viewW, exp.viewH);
@@ -559,6 +562,7 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
     const { pos, scale, rot, opacity } = cloud;
     const us = transform.scale;
     const sigma = splatU.uSigma.value, maxRadius = splatU.uMaxRadius.value, lowPass = splatU.uLowPass.value;
+    const near = splatU.uNear.value, nearFade = splatU.uNearFade.value;
     let indexMismatch = 0, posMaxErr = 0, gpuVis = 0, cpuVis = 0, gpuRad = 0, cpuRad = 0, visMismatch = 0, radMaxErr = 0;
     for (let k = 0; k < m; k++) {
       const i = pick[k];
@@ -566,15 +570,16 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
       const sum = Math.fround(Math.fround(pos[i * 3] + pos[i * 3 + 1]) + pos[i * 3 + 2]);
       posMaxErr = Math.max(posMaxErr, Math.abs(got[k * 4 + 2] - sum));
       let radius = 0;
-      if (opacity[i] >= 1 / 255) {
+      {
         const r = projectSplat({
           pos: transformPoint(transform, [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]),
           scale: [Math.max(Math.abs(scale[i * 3]), 1e-6), Math.max(Math.abs(scale[i * 3 + 1]), 1e-6), Math.max(Math.abs(scale[i * 3 + 2]), 1e-6)],
           rot: quat.normalize(quat.multiply(transform.rotation, quat.normalize([rot[i * 4], rot[i * 4 + 1], rot[i * 4 + 2], rot[i * 4 + 3]]))),
           camPos: cam.pos, camRight: cam.right, camUp: cam.up, camBack: cam.back,
           tanHalfFov: cam.tan, aspect: cam.aspect, res: [w, h], sigma, lowPass, userScale: us,
+          opacity: Math.fround(opacity[i]), maxRadius, near, nearFade,
         });
-        if (r.ok && r.radius >= 0.2) radius = Math.min(r.radius, maxRadius);
+        if (r.ok && r.radius >= 0.2) radius = r.radius;
       }
       const g = got[k * 4 + 1];
       if (radius > 0) { cpuVis++; cpuRad += radius; }

@@ -47,7 +47,13 @@ J = | fx/z    0   -fx x / z² |
     | 0    fy/z   -fy y / z² |
 ```
 
-with `fx = fy = height / (2 tan(fov/2))`. The 2D covariance is `J Σ Jᵀ` plus a 0.3px low-pass on the diagonal so a tiny gaussian does not alias to a point. The quad extends to `sigma * sqrt(λmax)` pixels and is clamped (`maxRadius` on the preset). Opacity along the quad is `opacity * exp(-½ dᵀ Σ⁻¹ d)`. Fragments under 1/255 are discarded.
+with `fx = fy = height / (2 tan(fov/2))`. The 2D covariance is `J Σ Jᵀ` plus a 0.3px low-pass on the diagonal so a tiny gaussian does not alias to a point. Opacity is `opacity * exp(-½ dᵀ Σ⁻¹ d)`, and fragments under 1/255 are discarded.
+
+The quad never cuts the gaussian. It is laid along the two eigenvectors of the 2D covariance and reaches `k` standard deviations on each, with `k = min(sigma, sqrt(2 ln(255 opacity)))`: the radius where alpha falls to 1/255 (3.33 for an opaque splat, less for a faint one). The fragment gets its offset in standard deviations, so the falloff is `exp(-½ d²)` exactly. Draft's `sigma` of 2.4 stops short of that radius; there the falloff is ramped to reach zero at the quad edge.
+
+A footprint larger than `maxRadius` (a fraction of the frame height on the preset, at most 1024 px) has its eigenvalues clamped, so it is drawn as a smaller gaussian and not as a cropped one. Cropping the quad of a large gaussian leaves a flat square, which is what the first RTX render of the Train capture showed in the foreground under the old 48 px limit.
+
+Close to the lens the linearisation is wrong, so three guards from the reference rasterisers apply: splats nearer than 0.2 m are culled, opacity fades in from 0.2 m to 0.6 m (`near`, `nearFade` on the preset), and the Jacobian is evaluated no further than 1.3 times the frustum half-angle.
 
 The reference implementation is `projectSplat` in `engine/splats/project.js`. The vertex shader in `splat.glsl.js` is the same arithmetic.
 
@@ -110,7 +116,7 @@ GLSL ES gives `sampler2D` a default precision of `lowp`; `precision highp float`
 - every shader with a sampler declares `precision highp sampler2D`;
 - the sorted order is a `Uint32` instanced attribute (`splatIndex`), so no index passes through a float texel. Only `?sort=gpu` reads its order from a texture.
 
-`compositor.selfCheck(camera)` verifies the GPU path with numbers. It draws a sample of the sorted order (up to 4096 splats) through the same vertex shader into a float target, one pixel per splat, and reads back the index, the stored position (x+y+z), and the clamped radius (0 when culled). The same sample goes through `projectSplat` on the CPU.
+`compositor.selfCheck(camera)` verifies the GPU path with numbers. It draws a sample of the sorted order (up to 4096 splats) through the same vertex shader into a float target, one pixel per splat, and reads back the index, the stored position (x+y+z), and the footprint radius (major axis, after the clamp; 0 when culled). The same sample goes through `projectSplat` on the CPU.
 
 | field | meaning |
 |---|---|

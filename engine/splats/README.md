@@ -58,7 +58,7 @@ comp.composite(sr.depthExport(), camera, { exposure, vignette, grainSeed });
 
 Shaders are GLSL ES 3.00 and do not include a `#version` line. `RawShaderMaterial` with `glslVersion: GLSL3` prepends `#version 300 es` itself.
 
-Each gaussian is projected with the EWA Jacobian (`project.js`, the same math as `splat.glsl.js`): view-space covariance, a 0.3px low-pass on the diagonal, conic, and a screen-space quad out to `sigma * sqrt(λmax)` clamped by `maxRadius`. The fragment is kept when its ray distance is in front of the SDF hit (`tSplat <= tSdf * (1 + slope) + bias`), or when the ray missed (`tSdf` above ~2.9e4). Survivors blend front-to-back, premultiplied, into a half-float target when `EXT_float_blend` is present (full float if the half-float target is incomplete). Without that extension the accumulation target is 8-bit and values above 1 clip. The combine pass is `splat + sdf * (1 - a)`, then the engine's ACES or PBR Neutral curve, gamma 2.2, the SDF grain (in the colour target's alpha), and the same dither as the display pass. Vignette is applied only to the splat term; the raymarch has already vignetted the SDF colour. Exposure is multiplied onto the splat only.
+Each gaussian is projected with the EWA Jacobian (`project.js`, the same math as `splat.glsl.js`): view-space covariance, a 0.3px low-pass on the diagonal, and a quad along the covariance's eigenvectors that reaches the radius where alpha is 1/255 (at most `sigma` standard deviations). A footprint over `maxRadius` has its eigenvalues clamped, so the quad edge never cuts a gaussian. Splats nearer than 0.2 m are culled and fade in up to 0.6 m. The fragment is kept when its ray distance is in front of the SDF hit (`tSplat <= tSdf * (1 + slope) + bias`), or when the ray missed (`tSdf` above ~2.9e4). Survivors blend front-to-back, premultiplied, into a half-float target when `EXT_float_blend` is present (full float if the half-float target is incomplete). Without that extension the accumulation target is 8-bit and values above 1 clip. The combine pass is `splat + sdf * (1 - a)`, then the engine's ACES or PBR Neutral curve, gamma 2.2, the SDF grain (in the colour target's alpha), and the same dither as the display pass. Vignette is applied only to the splat term; the raymarch has already vignetted the SDF colour. Exposure is multiplied onto the splat only.
 
 Sort is a 16-bit view-depth radix (0.05..200 m, about 3 mm) in a worker, one sort in flight, camera updates coalesced. The first frame and `sortSync()` (shots) sort on the caller. `?sort=gpu` runs the same bitonic compare as `bitonicSort()` in fragment passes. It needs `EXT_color_buffer_float`. At a million splats that is about 210 passes, so it is not the frame-rate path.
 
@@ -68,8 +68,8 @@ Sort is a 16-bit view-depth radix (0.05..200 m, about 3 mm) in a worker, one sor
 |---|---|---|---|
 | splats | 100k | 1M | 1M |
 | SH degree | 0 | 1 | 3 |
-| quad radius | 28 px | 48 px | 96 px |
-| sigma | 2.2 | 2.6 | 3 |
+| max radius (fraction of frame height, at most 1024 px) | 0.25 | 0.5 | 1 |
+| sigma | 2.4 | 3.33 | 3.33 |
 | sort hold | 120 ms | 0 | 0 |
 | depth bias / slope | 4 mm / 0.002 | 2 mm / 0.001 | 1.5 mm / 0.0008 |
 | SDF scale while moving | 0.75 | 1 | 1 |

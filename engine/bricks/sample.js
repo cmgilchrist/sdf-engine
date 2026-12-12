@@ -53,6 +53,8 @@ function localU(level, bx, by, bz, x, y, z) {
 // One thousandth of a voxel. Float32 cell tests sit on the domain face; without this the GPU
 // rejects the apron sample and falls through to the coarser Lipschitz bound.
 const DOMAIN_EPS = 1e-3;
+// Smallest sample an empty cell returns, in voxels (keeps a march moving at a cell corner; far inside E).
+const EMPTY_MIN = 0.02;
 
 function inDomain(u, N) {
   const e = DOMAIN_EPS;
@@ -142,6 +144,15 @@ export function sampleLevel(level, x, y, z, opt) {
           }
         }
       }
+    }
+
+    if (slot === 0) {
+      // Empty cell: the bake proved f(centre) > lip * R, so f > 0 in the whole cell and
+      // f(p) >= f(centre) - lip * |p - centre| > 0. Extrapolating from the nearest brick instead
+      // goes negative a brick away from it, and a marcher reads a negative sample as a hit.
+      const cx = level.origin[0] + (bx + 0.5) * bs, cy = level.origin[1] + (by + 0.5) * bs, cz = level.origin[2] + (bz + 0.5) * bs;
+      const d = level.centre[id] - Math.abs(level.guard) - level.lip * Math.hypot(x - cx, y - cy, z - cz);
+      return mark('empty', Math.max(d, EMPTY_MIN * h));
     }
 
     const feat = level.feature[id];

@@ -26,11 +26,23 @@ applyBudget(map, 2 * 1024 * 1024, [0, 0, 2], frame);
 | `brkAtlas` | rgba8 2D | packed codes, 4 voxels per texel at 8-bit, 2 at 16-bit |
 | `brkIndir` | r32f 3D | 0 empty, −1 interior, −2 evicted, >0 atlas slot + 1 |
 | `brkFeat` | r32f 3D | packed coordinate of the nearest occupied brick |
-| `brkAnch` | r32f 3D | Lipschitz anchor at that brick's centre |
+| `brkAnch` | r32f 3D | empty cell: the field at the cell centre. Otherwise the anchor of the nearest occupied brick |
 
 LOD levels are stacked on Z. The atlas layout is frozen on the first `applyBudget` (the bake calls it), so later eviction changes which slots are live and does not change the GLSL constants. A grid axis above 255 is rejected: the packed coordinate has to stay exact in float32.
 
 The sampler returns a lower bound outside the solid. Deep inside a saturated brick it may be greater than the true (large negative) distance; it stays negative, and the marcher treats any value below its epsilon as a hit. Set `scene.relax = 1`. Over-relaxation is not covered by the bound.
+
+`brkSampleTight(p, footprint)` is the same field with the surface on the interpolant's zero set (no `E` fattening). Draw with it; keep `brkSample` where the proven bound matters. An empty cell returns `f(centre) − L·|p − centre|`, which is positive on the whole cell, so open air never reads as a hit. Outside the brick grid the sampler has no data and its bound goes negative: clip rays to the baked bounds (`sceneBounds`).
+
+## Self-check
+
+`probeBrickMap(map, { glsl, fn, camera, bounds, tight })` (browser) sphere-traces the brick sampler and the exact GLSL field on a small frame in its own WebGL2 context, with the map's real textures, and returns numbers: `hitBrick`, `hitExact`, `maskDiff`, `surfErrMean`, `surfErrMax` (exact distance at the brick hit points), `overMax` (conservative sample at exact hit points, must be ≤ 0), and `ok` / `why`. `bakeBrickMapGPU` takes `verify: (x, y, z) => d` and throws when the GPU evaluator differs from that CPU reference, so the caller falls back to the CPU bake. `compareMaps(a, b)` compares two bakes brick by brick.
+
+The demo page fills `window.__brickCheck` before `__brickReady` and shows it in the HUD. `window.__brickProbe()` adds an engine render of brick against a reference mode on a 192×108 frame (`image.meanAbs`, 0..255). `render.mjs` and `bench.mjs` print it as a `CHECK` line and exit 2 when it fails. `?bake=auto|gpu|cpu|both` picks the bake path; `both` adds the CPU-vs-GPU comparison to the check.
+
+```
+flock /tmp/sdf-chrome.lock node engine/bricks/test/gpubake.mjs   # GPU evaluator and bake against the CPU bake
+```
 
 ## Tests
 
@@ -44,7 +56,7 @@ The first two are pure node. The third needs headless Chrome (SwiftShader is eno
 
 ## Demo, bench, render
 
-The sculpture field (120 exact primitives on a finite slab) lives at `engine/examples/bricks/preview.html`.
+The sculpture plaza (32 × 32 = 1024 procedural composite sculptures on a 92 m slab, every instance derived from a cell hash) lives at `engine/examples/bricks/preview.html`.
 
 ```
 node engine/tools/serve.mjs

@@ -1,20 +1,27 @@
 // Brick-map lab page. Bakes the sculpture field, then hosts it in the shared raylab.
 // URL: ?bq=draft|high|ultra  ?cols= ?rows= ?spacing=  ?eval=0|1|2  ?hybrid=  ?lod=  ?lodScale=  ?mb=
 //      ?quality=draft|high|ultra  ?view=wide|close|orbit  ?bench=1  ?shot=<view>&t=&w=&h=&spp=
+//      ?bake=auto|gpu|cpu|both (auto: GPU on a hardware renderer, CPU on a software one; both: bake twice and
+//      compare)  ?clean=1 hides every overlay (renders)  ?check=0 skips the load-time probe
+// window.__brickCheck is the numeric self-check (bricks/probe.js): filled before __brickReady, and
+// window.__brickProbe() adds an engine render of brick against a reference mode on a small frame.
 // ?bench=1 pins full resolution, turns TAA off, and fills window.__bench = {frames, gpuMsMean, gpuMsP95, fps}.
 // window.__brickFrame({t, spp, view, quality}) renders one still on the already-baked page.
 import { createRayLab } from '../../host/index.js';
-import { bakeBrickMap, bakeBrickMapGPU, applyBudget } from '../../bricks/index.js';
-import { BAKE_PRESETS, makeField } from './field.js';
+import { bakeBrickMap, bakeBrickMapGPU, applyBudget, compareMaps, probeBrickMap, imageDiff } from '../../bricks/index.js';
+import * as fieldMod from './field.js';
 import { createBrickModel } from './model.js';
 import { VIEWS, orbitPos } from './views.js';
 
+const { BAKE_PRESETS, makeField } = fieldMod;
+const DEF = fieldMod.DEFAULTS || { cols: 12, rows: 10, spacing: 2.8 };
 const P = new URLSearchParams(location.search);
 const bqName = (P.get('bq') || 'high').toLowerCase();
 const preset = BAKE_PRESETS[bqName] || BAKE_PRESETS.high;
-const cols = Math.max(1, Math.round(+(P.get('cols') || 12)));
-const rows = Math.max(1, Math.round(+(P.get('rows') || 10)));
-const spacing = +(P.get('spacing') || 2.8) || 2.8;
+const cols = Math.max(1, Math.round(+(P.get('cols') || DEF.cols)));
+const rows = Math.max(1, Math.round(+(P.get('rows') || DEF.rows)));
+const spacing = +(P.get('spacing') || DEF.spacing) || DEF.spacing;
+const bakeMode = (P.get('bake') || 'auto').toLowerCase();
 const bench = P.get('bench') === '1';
 const note = document.getElementById('bake');
 
@@ -47,20 +54,48 @@ function bake(field, budgetBytes, focus) {
     focus,
     onProgress: (level, done, total) => { if (note) note.textContent = `Baking brick map… level ${level} (${done}/${total})`; },
   };
-  const canvas = document.createElement('canvas');
-  const gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
-  if (gl && !softGL(gl)) {
+  const cpuBake = () => {
+    const t0 = performance.now();
+    const map = bakeBrickMap(field, opts);
+    return { map, via: 'cpu', bakeMs: performance.now() - t0 };
+  };
+  const gpuBake = () => {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
+    if (!gl) throw new Error('no WebGL2 context for the bake');
+    const soft = softGL(gl);
     try {
       const t0 = performance.now();
-      const map = bakeBrickMapGPU(gl, { ...opts, glsl: field.glslBake, fn: 'brkField' });
-      return { map, via: 'gpu', bakeMs: performance.now() - t0 };
+      // verify: the evaluator is compared with the CPU field first; a mismatch throws.
+      const map = bakeBrickMapGPU(gl, { ...opts, glsl: field.glslBake, fn: 'brkField', verify: field.evalFast, verifyTol: 2e-3 });
+      return { map, via: 'gpu', bakeMs: performance.now() - t0, soft, gpuCheck: map.gpuCheck };
+    } finally {
+      try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* already lost */ }
+    }
+  };
+  if (bakeMode === 'cpu') return cpuBake();
+  if (bakeMode === 'both') {
+    const c = cpuBake();
+    try {
+      const g = gpuBake();
+      return { ...g, cpuMs: c.bakeMs, compare: compareMaps(c.map, g.map) };
     } catch (e) {
-      console.warn('brick gpu bake failed, using the CPU field', e);
+      console.error('brick gpu bake failed', e);
+      return { ...c, gpuError: String(e && e.message || e) };
     }
   }
-  const t0 = performance.now();
-  const map = bakeBrickMap(field, opts);
-  return { map, via: 'cpu', bakeMs: performance.now() - t0 };
+  if (bakeMode !== 'gpu') {
+    const t = document.createElement('canvas').getContext('webgl2');
+    const soft = !t || softGL(t);
+    try { t?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* already lost */ }
+    if (soft) return cpuBake();
+  }
+  try {
+    return gpuBake();
+  } catch (e) {
+    console.error('brick gpu bake failed, using the CPU field', e);
+    return { ...cpuBake(), gpuError: String(e && e.message || e) };
+  }
 }
 
 function fmtMB(bytes) { return (bytes / (1024 * 1024)).toFixed(2) + ' MB'; }
@@ -95,7 +130,30 @@ function paintHud(params) {
     `${s.bits}-bit  brick ${s.brick}³ + apron ${map.apron}  ·  ${s.levels.length} lod  ·  E ${s.maxInterpError.toFixed(3)} m`,
     `resident ${s.residentBricks}/${map.bricks} bricks  ·  ${fmtMB(s.gpuBytes)} used  ·  ${fmtMB(s.allocatedBytes)} atlas`,
     `cpu field ${fmtMB(s.cpuBytes)}  ·  budget ${Number.isFinite(s.budgetBytes) ? fmtMB(s.budgetBytes) : 'all'}`,
+    checkLine(),
   ].join('\n');
+}
+// Load-time self-check: a probe trace of the brick sampler against the exact field on this GPU.
+const probeView = VIEWS[P.get('probeView') || 'wide'] || VIEWS.wide;
+const check = { bake: baked.via, bakeMs: baked.bakeMs, bricks: map.bricks, gpuField: baked.gpuCheck || null };
+if (baked.gpuError) check.gpuError = baked.gpuError;
+if (baked.compare) { check.cpuVsGpu = baked.compare; check.cpuBakeMs = baked.cpuMs; }
+if (P.get('check') !== '0') {
+  check.probe = probeBrickMap(map, {
+    glsl: field.glslBake, fn: 'brkField', camera: orbitPos(probeView, 0), tight: true,
+    bounds: { min: model.bounds[0], max: model.bounds[1] }, maxDist: model.scene.maxDist,
+    w: +(P.get('probeW') || 160), h: +(P.get('probeH') || 90),
+  });
+  check.ok = check.probe.ok;
+  if (!check.ok) console.error('brick self-check failed: ' + (check.probe.why || []).join('; '));
+}
+window.__brickCheck = check;
+function checkLine() {
+  const p = check.probe;
+  if (!p) return 'check off';
+  if (p.error) return `check FAILED  ${p.error}`;
+  const img = check.image ? `  ·  image diff ${check.image.meanAbs.toFixed(1)}/255` : '';
+  return `check ${check.ok ? 'ok' : 'FAILED'}  ·  hit ${(p.hitBrick * 100).toFixed(1)} % (exact ${(p.hitExact * 100).toFixed(1)} %)  ·  surface err ${p.surfErrMean.toFixed(3)} m${img}`;
 }
 paintHud(null);
 
@@ -131,8 +189,74 @@ const lab = createRayLab({
   onFrame,
 });
 
+// Overlays off (lab buttons, params panel, HUD, the engine's status line): only the canvas draws.
+const cleanCss = document.createElement('style');
+cleanCss.textContent = 'body > *:not(canvas) { display: none !important; }';
+window.__brickClean = (on = true) => {
+  if (on && !cleanCss.isConnected) document.head.appendChild(cleanCss);
+  if (!on) cleanCss.remove();
+  return [...document.body.children].filter((el) => el.tagName !== 'CANVAS' && getComputedStyle(el).display !== 'none').length;
+};
+if (P.get('clean') === '1') window.__brickClean(true);
+
+function setCam(cam) {
+  lab.camera.position.set(cam.pos[0], cam.pos[1], cam.pos[2]);
+  lab.camera.fov = cam.fov;
+  lab.camera.updateProjectionMatrix();
+  lab.camera.lookAt(cam.target[0], cam.target[1], cam.target[2]);
+  if (lab.controls) lab.controls.target.set(cam.target[0], cam.target[1], cam.target[2]);
+  lab.sr.setCamera(lab.camera);
+}
+
+const IMAGE_LIMIT = 12;
+// Engine probe: the real renderer draws the probe view twice on a small frame, brick (eval 0) and a
+// reference (eval 1 analytic on hardware; eval 2 hybrid on a software renderer, where the naive loop
+// takes minutes), and the canvas pixels are compared. Adds `image` to window.__brickCheck.
+window.__brickProbe = async ({ w = 192, h = 108, ref = null, quality = 'draft', spp = 1 } = {}) => {
+  if (!lab.setParam) return check;
+  const gl = lab.renderer.getContext();
+  const soft = softGL(gl);
+  const refEval = ref == null ? (soft ? 2 : 1) : +ref;
+  const prevRender = lab.sr.render;
+  const prevEval = +(lab.sr.params?.eval ?? P.get('eval') ?? 0);
+  const prevQuality = lab.sr.quality;
+  lab.pause();
+  lab.sr.render = () => false;
+  try {
+    lab.sr.resize(w, h);
+    setCam(orbitPos(probeView, 0));
+    const grab = async (ev) => {
+      lab.setParam('eval', ev);
+      await lab.sr.renderShot({ spp, seed: 7, quality });
+      const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight;
+      const px = new Uint8Array(bw * bh * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(0, 0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return px;
+    };
+    const a = await grab(0);
+    const b = await grab(refEval);
+    let lit = 0;
+    for (let i = 0; i < a.length; i += 4) if (a[i] + a[i + 1] + a[i + 2] > 0) lit++;
+    check.image = { ...imageDiff(a, b, gl.drawingBufferWidth), ref: modeName(refEval), w, h, nonBlack: lit / (a.length / 4) };
+    // A flat or empty brick frame against the reference lands far above this (the pass-1 RTX frame: > 40).
+    check.image.ok = check.image.meanAbs <= IMAGE_LIMIT && check.image.nonBlack > 0.5;
+    check.ok = !!(check.probe ? check.probe.ok : true) && check.image.ok;
+  } catch (e) {
+    check.image = { error: String(e && e.message || e), ok: false };
+    check.ok = false;
+  } finally {
+    lab.setParam('eval', prevEval);
+    if (prevQuality) lab.sr.setQuality(prevQuality);
+    lab.sr.resize(innerWidth, innerHeight);
+    if (!cleanCss.isConnected) { lab.sr.render = prevRender; lab.sr.markChanged(); }
+  }
+  return check;
+};
+
 window.__brickStats = {
   via: baked.via,
+  check,
   bakeMs: baked.bakeMs,
   preset: bqName,
   count: field.count,
@@ -146,18 +270,15 @@ window.__brickFrame = async ({ t = 0, spp = 4, view = 'orbit', quality = 'high' 
   const cam = orbitPos(v, t);
   lab.pause();
   if (lab.controls) lab.controls.enableDamping = false;
-  lab.camera.position.set(cam.pos[0], cam.pos[1], cam.pos[2]);
-  lab.camera.fov = cam.fov;
-  lab.camera.updateProjectionMatrix();
-  lab.camera.lookAt(cam.target[0], cam.target[1], cam.target[2]);
-  if (lab.controls) lab.controls.target.set(cam.target[0], cam.target[1], cam.target[2]);
-  lab.sr.setCamera(lab.camera);
+  setCam(cam);
   const prev = lab.sr.render;
   lab.sr.render = () => false;
   try {
     return await lab.sr.renderShot({ spp, seed: Math.round(t * 30) % 4096, quality });
   } finally {
-    lab.sr.render = prev;
+    // Clean (render) pages keep the live loop off: the still stays on the canvas and a software
+    // renderer is not busy redrawing it while the screenshot waits.
+    if (!cleanCss.isConnected) lab.sr.render = prev;
   }
 };
 

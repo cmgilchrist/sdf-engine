@@ -3,6 +3,8 @@
 // Env: W H (default 1920x1080), PRESET (high), RUNS (3), DEMOS (brick,hybrid,analytic),
 //      BQ (high), CHROME, HEADED=1, ANGLE (vulkan on Windows, gl elsewhere), PORT, OUT (optional json file).
 // Launch matches tools/gpu-probe.mjs, plus WebGPU/Vulkan flags when ANGLE is vulkan.
+// After the timing each demo runs the page's numeric self-check (window.__brickProbe, bricks/probe.js): a
+// CHECK line on stderr and a `check` object in the JSON. A time measured on a failed check is not a result.
 // The page (?bench=1) fills window.__bench = {frames, gpuMsMean, gpuMsP95, fps}.
 import { chromium } from 'playwright-core';
 import fs from 'fs';
@@ -44,11 +46,14 @@ try {
     if (evalV == null) { console.error(`unknown demo ${demo}`); process.exitCode = 1; continue; }
     const means = [];
     let stats = null;
+    let check = null;
     const rows = [];
     for (let r = 0; r < runs; r++) {
       const page = await browser.newPage({ viewport: { width: W, height: H } });
       page.on('pageerror', (e) => console.error('  [pageerror]', e.message));
       const q = new URLSearchParams({
+        ...(process.env.BAKE ? { bake: process.env.BAKE } : {}),
+        ...(process.env.COLS ? { cols: process.env.COLS } : {}), ...(process.env.ROWS ? { rows: process.env.ROWS } : {}),
         bench: '1', view: 'orbit', quality: preset, q: preset, bq, eval: String(evalV), dpr: '1', taa: '0',
       });
       const url = `http://127.0.0.1:${port}/examples/bricks/preview.html?${q}`;
@@ -56,6 +61,7 @@ try {
       await page.waitForFunction(() => window.__bench && window.__bench.frames > 0, null, { timeout: 300000 });
       const bench = await page.evaluate(() => window.__bench);
       stats = await page.evaluate(() => window.__brickStats || null);
+      if (r === runs - 1) check = await page.evaluate(() => (window.__brickProbe ? window.__brickProbe() : window.__brickCheck || null));
       means.push(bench.gpuMsMean);
       rows.push(bench);
       console.error(`  ${demo} ${preset} run ${r + 1}: mean ${bench.gpuMsMean.toFixed(2)} ms  p95 ${bench.gpuMsP95.toFixed(2)}  fps ${bench.fps.toFixed(1)}  (${bench.source}, ${bench.frames} frames)`);
@@ -75,7 +81,18 @@ try {
       gpuBytes: stats?.gpuBytes ?? null,
       allocatedBytes: stats?.allocatedBytes ?? null,
       count: stats?.count ?? null,
+      bake: stats?.via ?? null,
+      check: check ? {
+        ok: !!check.ok,
+        hitBrick: check.probe?.hitBrick ?? null, hitExact: check.probe?.hitExact ?? null, maskDiff: check.probe?.maskDiff ?? null,
+        surfErrMean: check.probe?.surfErrMean ?? null, surfErrMax: check.probe?.surfErrMax ?? null, overMax: check.probe?.overMax ?? null,
+        imageDiff: check.image?.meanAbs ?? null, imageRef: check.image?.ref ?? null,
+        gpuFieldMaxAbs: check.gpuField?.maxAbs ?? null, gpuError: check.gpuError ?? null,
+        why: check.probe?.why?.length ? check.probe.why : undefined,
+      } : null,
     };
+    console.error(`CHECK ${demo} ${line.check?.ok ? 'ok' : 'FAILED'} ${JSON.stringify(line.check)}`);
+    if (!line.check?.ok) process.exitCode = 2;
     lines.push(line);
     console.log(JSON.stringify(line));
   }

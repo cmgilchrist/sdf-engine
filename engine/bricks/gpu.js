@@ -64,6 +64,9 @@ void main() {
     const n = xyz.length / 3 | 0;
     const out = new Float32Array(n);
     const saved = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    while (gl.getError()) { /* drop stale errors so the check after the loop is this call's */ }
+    gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.DEPTH_TEST);
+    gl.colorMask(true, true, true, true);
     gl.useProgram(prog);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.enableVertexAttribArray(0);
@@ -81,6 +84,15 @@ void main() {
         const s = (base + i) * 3;
         upload[i * 4] = xyz[s]; upload[i * 4 + 1] = xyz[s + 1]; upload[i * 4 + 2] = xyz[s + 2];
       }
+      // The target is set up on unit 1. Unit 0 must still hold the point texture at the draw: with
+      // the target bound there the draw samples its own attachment, which WebGL rejects
+      // (INVALID_OPERATION, nothing drawn, every distance reads back 0).
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, dst);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, COLS, rows, 0, gl.RGBA, gl.FLOAT, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, pts);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -88,12 +100,12 @@ void main() {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, COLS, rows, 0, gl.RGBA, gl.FLOAT, upload);
-      gl.bindTexture(gl.TEXTURE_2D, dst);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, COLS, rows, 0, gl.RGBA, gl.FLOAT, null);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dst, 0);
+      if (base === 0 && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, saved);
+        throw new Error('createGpuField: RGBA32F framebuffer is incomplete');
+      }
       gl.viewport(0, 0, COLS, rows);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       const px = new Float32Array(pix * 4);
@@ -101,6 +113,8 @@ void main() {
       for (let i = 0; i < m; i++) out[base + i] = px[i * 4];
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, saved);
+    const err = gl.getError();
+    if (err) throw new Error(`createGpuField: GL error 0x${err.toString(16)} while evaluating the field`);
     return out;
   }
 
@@ -111,9 +125,48 @@ void main() {
   return { many, dispose };
 }
 
-/** Bake with a GLSL field. Same options as bakeBrickMap, plus `glsl` and `fn`. */
+/**
+ * Worst |gpu - cpu| over `n` pseudo-random points of `bounds`. `ref(x, y, z)` is the CPU field.
+ * A driver that returns a constant, zeros or half-float garbage shows up here before a bake uses it.
+ */
+export function checkGpuField(ev, ref, bounds, n = 512) {
+  const pts = new Float32Array(n * 3);
+  let s = 0x9e3779b9;
+  const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < n; i++) {
+    for (let a = 0; a < 3; a++) pts[i * 3 + a] = bounds.min[a] + rnd() * (bounds.max[a] - bounds.min[a]);
+  }
+  const got = ev.many(pts);
+  let maxAbs = 0, lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const g = got[i];
+    const e = Math.abs(g - ref(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]));
+    if (!(e <= maxAbs)) maxAbs = Number.isNaN(e) ? Infinity : e;
+    if (g < lo) lo = g;
+    if (g > hi) hi = g;
+  }
+  return { n, maxAbs, min: lo, max: hi };
+}
+
+/**
+ * Bake with a GLSL field. Same options as bakeBrickMap, plus `glsl` and `fn`.
+ * `verify(x, y, z)`: optional CPU reference of the same field. The evaluator is compared with it
+ * first and the bake throws when they differ by more than `verifyTol` (default 1e-3 m), so the
+ * caller falls back to the CPU bake instead of shipping a wrong map. The result is `map.gpuCheck`.
+ */
 export function bakeBrickMapGPU(gl, opts = {}) {
   const ev = createGpuField(gl, opts);
-  try { return bakeBrickMap(ev, opts); }
-  finally { ev.dispose(); }
+  try {
+    let check = null;
+    if (typeof opts.verify === 'function') {
+      check = checkGpuField(ev, opts.verify, opts.bounds, opts.verifyPoints || 512);
+      const tol = opts.verifyTol == null ? 1e-3 : +opts.verifyTol;
+      if (!(check.maxAbs <= tol)) {
+        throw new Error(`bakeBrickMapGPU: GPU field differs from the CPU reference by ${check.maxAbs} m (range ${check.min}..${check.max})`);
+      }
+    }
+    const map = bakeBrickMap(ev, opts);
+    map.gpuCheck = check;
+    return map;
+  } finally { ev.dispose(); }
 }

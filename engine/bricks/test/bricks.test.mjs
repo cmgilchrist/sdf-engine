@@ -207,5 +207,46 @@ function scan(map, field, label) {
   console.log(`     example stats ${JSON.stringify({ gpu: map.stats.gpuBytes, cpu: map.stats.cpuBytes, E: +map.stats.maxInterpError.toFixed(4) })}`);
 }
 
+// ---- open air: a small solid in a tall domain. No sample may go negative away from the surface
+// (a marcher reads that as a hit), and a sphere trace through the map lands on the surface.
+{
+  const field = sphere(0.6);
+  const map = bakeBrickMap(field, {
+    bounds: { min: [-4, -4, -4], max: [4, 4, 4] }, voxel: 0.1, brick: 8, apron: 1, bits: 16, levels: 2,
+    lip: 1, bandVoxels: 6, guard: 1e-5, pad: 1,
+  });
+  const E = map.levels[0].E;
+  let falseHits = 0, over = -Infinity, n = 0, emptyNeg = 0;
+  for (let i = 0; i < 20000; i++) {
+    const x = rand(-4, 4), y = rand(-4, 4), z = rand(-4, 4);
+    const e = field(x, y, z);
+    const hit = {};
+    const s = sampleBrick(map, x, y, z, { lod: false, hit });
+    if (e > 3 * E && s <= 0) falseHits++;
+    if (hit.path === 'empty' && s <= 0) emptyNeg++;
+    if (e >= 0) { n++; if (s - e > over) over = s - e; }
+  }
+  ok(falseHits === 0 && emptyNeg === 0, `no negative sample in open air (${falseHits} beyond 3E, ${emptyNeg} in empty cells)`);
+  ok(over <= 2.1e-3, `open-air samples stay a lower bound up to the empty-cell floor (worst ${over.toExponential(2)}, ${n} pts)`);
+  let worst = 0, missed = 0, steps = 0;
+  for (let i = 0; i < 400; i++) {
+    const o = [rand(-3.9, 3.9), rand(-3.9, 3.9), 3.9];
+    const tgt = [rand(-0.3, 0.3), rand(-0.3, 0.3), rand(-0.3, 0.3)];
+    const l = Math.hypot(tgt[0] - o[0], tgt[1] - o[1], tgt[2] - o[2]);
+    const d = [(tgt[0] - o[0]) / l, (tgt[1] - o[1]) / l, (tgt[2] - o[2]) / l];
+    let t = 0, hitT = -1;
+    for (let k = 0; k < 400; k++, steps++) {
+      const sv = sampleBrick(map, o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t, { lod: false });
+      if (sv < 1e-3) { hitT = t; break; }
+      t += sv;
+      if (t > 12) break;
+    }
+    if (hitT < 0) { missed++; continue; }
+    const err = Math.abs(field(o[0] + d[0] * hitT, o[1] + d[1] * hitT, o[2] + d[2] * hitT));
+    if (err > worst) worst = err;
+  }
+  ok(missed === 0 && worst <= 2 * E + 0.01, `sphere trace through open air lands within 2E of the surface (worst ${worst.toFixed(3)} m, E ${E.toFixed(3)}, ${missed} missed, ${(steps / 400).toFixed(1)} steps/ray)`);
+}
+
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);

@@ -7,4 +7,6 @@ export { BRICK_INTERP, interpError, quantDown, dequant, quantLevels, sdBox } fro
 export { bakeBrickMap, applyBudget, touchBrick, readAtlasCode, packGpu } from './bake.js';
 export { sampleBrick, sampleLevel, levelForFootprint, trilinear } from './sample.js';
 export { brickSampleGLSL, brickTextures } from './glsl.js';
-export { createGpuField, bakeBrickMapGPU } from './gpu.js';
+export { createGpuField, bakeBrickMapGPU, checkGpuField } from './gpu.js';
+export { compareMaps } from './compare.js';
+export { probeBrickMap, imageDiff } from './probe.js';

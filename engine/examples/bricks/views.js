@@ -1,8 +1,9 @@
-// Sculpture-field cameras (metres, Y up). Orbit is one revolution over `duration` seconds.
+// Sculpture-plaza cameras (metres, Y up) for the default 32 x 32 field (about 90 m square).
+// Orbit is one revolution over `duration` seconds, inside the field and above the tallest pieces.
 export const VIEWS = {
-  wide: { group: 'field', pos: [16, 11, 22], target: [0, 0.6, 0], fov: 42 },
-  close: { group: 'field', pos: [3.2, 1.55, 4.6], target: [0.15, 0.5, 0.05], fov: 36 },
-  orbit: { group: 'field', pos: [18, 9.5, 20], target: [0, 0.7, 0], fov: 40, orbit: 12, duration: 30, loop: true },
+  wide: { group: 'field', pos: [-34, 7.5, 46], target: [0, -1, 0], fov: 44 },
+  close: { group: 'field', pos: [-5.6, 1.7, -2.8], target: [8, 1.25, 0.6], fov: 42 },
+  orbit: { group: 'field', pos: [16, 5.6, 20], target: [0, 1.2, 0], fov: 42, orbit: 12, duration: 30, loop: true },
 };
 
 export function orbitPos(view, t) {

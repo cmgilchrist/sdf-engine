@@ -43,6 +43,16 @@ max( g(q) − E − L ‖p − q‖ ,  anchor − L ‖p − c‖ )
 
 `q` is the closest point of the domain, `c` is the brick centre, and the anchor is the dequantized centre sample minus `L` times the distance from that sample to the centre. Both terms are lower bounds, and so is their max. The max is taken only outside the domain, so normals inside a brick stay on the smooth trilinear field. The domain test allows an extra `0.001` voxel so a float32 face test still takes the apron sample. That slack is far inside `E`.
 
+**Empty cells (pass 2).** Both terms above extrapolate from a brick and fall below zero about one band away from it. They are still lower bounds, but a sphere tracer reads a negative sample as a hit, so in open air more than a brick from any surface the first version drew false surfaces. An empty cell now keeps its own centre value `f(c)` in `brkAnch` and returns
+
+```
+max( f(c) − guard − L ‖p − c‖ ,  0.02 h )
+```
+
+The bake only calls a cell empty when `f(c) > L · R`, with `R` the cell's circumradius, so the first term is positive on the whole cell. The `0.02 h` floor keeps a march moving at a cell corner and is far inside `E`. Large voids now skip by the true centre distance instead of creeping. The brick-extrapolated max is kept for evicted bricks only.
+
+**Display variant.** `brkSampleTight` removes the `E` correction smoothly over the last `2E` (`d + E · (1 − smoothstep(0, 2E, d + E))`), so the drawn surface is the interpolant's zero set and is not fattened by `E`. It is monotone in the sample and never above the raw interpolant. Within `2E` of the surface it is not a proven bound: a feature thinner than a voxel can be overstepped by at most `E`.
+
 An evicted brick keeps its anchor and drops its voxels. A cell with no resident brick of its own borrows the anchor of the nearest occupied brick (6-connected breadth-first search, so the step count is a Manhattan distance, which is a slightly loose Euclidean lower bound and still safe). Outside the whole grid the answer is `floorBound − L · distance`, where `floorBound` is the minimum of `f(centre) − L · R` over every cell.
 
 ## LOD and the hybrid band

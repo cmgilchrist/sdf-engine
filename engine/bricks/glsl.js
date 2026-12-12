@@ -3,7 +3,8 @@
 //   brkAtlas  rgba8 2D     packed codes (4 voxels per texel at 8-bit, 2 at 16-bit)
 //   brkIndir  r32f  3D     0 empty, -1 interior, -2 evicted, >0 atlas slot + 1
 //   brkFeat   r32f  3D     packed coordinate of the nearest occupied brick, or -1
-//   brkAnch   r32f  3D     Lipschitz anchor at that brick's centre
+//   brkAnch   r32f  3D     empty cell: the field at the cell centre. Otherwise the Lipschitz anchor of
+//                          the nearest occupied brick (the stand-in for an evicted brick)
 
 const f = (x) => {
   const s = (+x).toPrecision(8);
@@ -50,6 +51,12 @@ float brkL${id}(vec3 p) {
         }
       }
     }
+    if (slot == 0) {
+      // Empty cell: brkAnch holds the field at this cell's centre, which the bake proved > lip * R.
+      vec3 ctr0 = org + (vec3(float(bx), float(by), float(bz)) + 0.5) * bs;
+      float d0 = texelFetch(brkAnch, ivec3(bx, by, bz + z0), 0).r - BRK_LIP * length(p - ctr0);
+      return max(d0, ${f(0.02)} * h);
+    }
     int pk = int(floor(texelFetch(brkFeat, ivec3(bx, by, bz + z0), 0).r + 0.5));
     if (pk >= 0) {
       int fx = pk & 255;
@@ -81,6 +88,7 @@ float brkL${id}(vec3 p) {
 /**
  * Sampler source for a baked map. `fn` is the function the scene calls:
  *   float <fn>(vec3 p, float footprint)  footprint in metres per pixel; <= 0 forces the finest level.
+ *   float <fn>Tight(vec3 p, float footprint)  the same field with the surface on the interpolant's zero set (for drawing).
  * Requires ENGINE_TEX2D, ENGINE_TEX3D and the four textures named above.
  */
 export function brickSampleGLSL(map, { fn = 'brkSample' } = {}) {
@@ -156,6 +164,18 @@ float brkTri(int atlasSlot, int bx, int by, int bz, vec3 p, vec3 org, float h, f
 ${levels.map((L, i) => levelBody(i, L)).join('\n')}
 float ${fn}(vec3 p, float footprint) {
 ${lod}${dispatch}}
+// Display variant. The conservative sample puts its zero set E outside the interpolant's, so a
+// surface drawn from it is fattened by E. This one removes the E correction smoothly over the last
+// 2E: zero set = the interpolant's zero set, value = the conservative sample from 2E outwards.
+// It is monotone in the sample (slope 0.25..1) and never above the raw interpolant; inside 2E of
+// the surface it is no longer a proven lower bound (a feature thinner than a voxel can be overstepped
+// by at most E, which the lattice cannot represent anyway).
+float ${fn}Tight(vec3 p, float footprint) {
+${lod}  float e = ${f(levels[0].E)};
+${levels.slice(1).map((L, i) => `  if (L == ${i + 1}) e = ${f(L.E)};
+`).join('')}  float d = ${fn}(p, footprint);
+  return d + e * (1.0 - smoothstep(0.0, 2.0 * e, d + e));
+}
 float ${fn}Ready() { return brkAtlasReady * brkIndirReady * brkFeatReady * brkAnchReady; }
 `;
 }

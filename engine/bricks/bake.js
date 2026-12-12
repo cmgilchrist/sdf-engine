@@ -216,6 +216,8 @@ function bakeLevel(field, o) {
   return {
     voxel: h, brick, apron, N, bits, band, E, guard, lip, origin, grid, bounds, floorBound,
     kind, slot, feature, bricks, brickByCoord, interior, empty, near: bricks.length,
+    // Field value at every cell centre. An empty cell keeps it as its own Lipschitz anchor (see sample.js).
+    centre: fcAll,
     z0: 0,
   };
 }
@@ -359,7 +361,10 @@ export function packGpu(map) {
           } else indir[di] = s;
           const f = L.feature[id];
           feat[di] = f;
-          if (f >= 0) {
+          if (s === 0) {
+            // Empty cell: its own centre value, minus the guard. Always > lip * R, so the bound stays positive.
+            anch[di] = L.centre[id] - Math.abs(L.guard);
+          } else if (f >= 0) {
             const b = L.brickByCoord.get(f);
             anch[di] = b ? b.anchor : 0;
           }

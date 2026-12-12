@@ -1,0 +1,234 @@
+// Screen-space EWA splats. Each gaussian is one quad (two triangles) in pixel space — the standard
+// 3DGS raster, not a mesh of the scene. The SDF scene is never rasterized; its linear colour and hit
+// distance come from the raymarch (depthExport). Fragments behind that hit are discarded, then the
+// surviving splats are accumulated front-to-back and composited over the SDF colour.
+// The covariance math matches engine/splats/project.js.
+
+import { TONEMAP_GLSL } from '../materials/tonemap.glsl.js';
+
+export const SPLAT_VERT = /* glsl */ `precision highp float;
+precision highp int;
+
+in vec3 position;
+
+uniform sampler2D uData;
+uniform sampler2D uOrder;
+uniform sampler2D uSh;
+uniform int uCount;
+uniform int uTexW;
+uniform int uShDegree;
+uniform int uShTexels;
+uniform vec3 uCamPos;
+uniform mat3 uCamRot;
+uniform float uTanHalfFov;
+uniform float uAspect;
+uniform vec2 uRes;
+uniform vec3 uScale;
+uniform vec4 uRot;
+uniform vec3 uTrans;
+uniform float uSigma;
+uniform float uMaxRadius;
+uniform float uLowPass;
+
+flat out vec3 vConic;
+flat out vec3 vColor;
+flat out float vOpacity;
+flat out float vZ;
+out vec2 vPix;
+
+vec4 fetchData(int t) {
+  int x = t - (t / uTexW) * uTexW;
+  return texelFetch(uData, ivec2(x, t / uTexW), 0);
+}
+vec4 fetchSh(int t) {
+  int x = t - (t / uTexW) * uTexW;
+  return texelFetch(uSh, ivec2(x, t / uTexW), 0);
+}
+vec3 quatRotate(vec4 q, vec3 v) {
+  vec3 t = 2.0 * cross(q.xyz, v);
+  return v + q.w * t + cross(q.xyz, t);
+}
+vec4 quatMul(vec4 a, vec4 b) {
+  return vec4(
+    a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+    a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z);
+}
+vec3 shRest(int splat, int coeff) {
+  return fetchSh(splat * uShTexels + coeff).rgb;
+}
+vec3 shade(int idx, vec3 base, vec3 dir) {
+  vec3 color = base;
+  if (uShDegree > 0) {
+    float x = dir.x, y = dir.y, z = dir.z;
+    const float C1 = 0.4886025119029199;
+    color += C1 * (-y * shRest(idx, 0) + z * shRest(idx, 1) - x * shRest(idx, 2));
+    if (uShDegree > 1) {
+      float xx = x * x, yy = y * y, zz = z * z, xy = x * y, yz = y * z, xz = x * z;
+      color += 1.0925484305920792 * xy * shRest(idx, 3);
+      color += -1.0925484305920792 * yz * shRest(idx, 4);
+      color += 0.31539156525252005 * (2.0 * zz - xx - yy) * shRest(idx, 5);
+      color += -1.0925484305920792 * xz * shRest(idx, 6);
+      color += 0.5462742152960396 * (xx - yy) * shRest(idx, 7);
+      if (uShDegree > 2) {
+        color += -0.5900435899266435 * y * (3.0 * xx - yy) * shRest(idx, 8);
+        color += 2.890611442640554 * xy * z * shRest(idx, 9);
+        color += -0.4570457994644658 * y * (4.0 * zz - xx - yy) * shRest(idx, 10);
+        color += 0.3731763325901154 * z * (2.0 * zz - 3.0 * xx - 3.0 * yy) * shRest(idx, 11);
+        color += -0.4570457994644658 * x * (4.0 * zz - xx - yy) * shRest(idx, 12);
+        color += 1.445305721320277 * z * (xx - yy) * shRest(idx, 13);
+        color += -0.5900435899266435 * x * (xx - 3.0 * yy) * shRest(idx, 14);
+      }
+    }
+  }
+  return max(color, vec3(0.0));
+}
+
+void main() {
+  int inst = gl_InstanceID;
+  if (inst >= uCount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  int ord = inst;
+  int ox = ord - (ord / uTexW) * uTexW;
+  int idx = int(texelFetch(uOrder, ivec2(ox, ord / uTexW), 0).r + 0.5);
+  int base = idx * 4;
+  vec4 p0 = fetchData(base);
+  vec4 p1 = fetchData(base + 1);
+  vec4 p2 = fetchData(base + 2);
+  vec4 p3 = fetchData(base + 3);
+  vec3 pos = quatRotate(uRot, p0.xyz) * uScale + uTrans;
+  vec3 scl = max(abs(p1.xyz), vec3(1e-6));
+  vec4 q = quatMul(uRot, normalize(p2));
+  float opacity = p0.w;
+  vec3 rel = pos - uCamPos;
+  vec3 right = uCamRot[0];
+  vec3 up = uCamRot[1];
+  vec3 back = uCamRot[2];
+  float x = dot(rel, right);
+  float y = dot(rel, up);
+  float z = -dot(rel, back);
+  if (z < 0.05 || opacity < 1.0 / 255.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 ax = quatRotate(q, vec3(scl.x, 0.0, 0.0)) * uScale;
+  vec3 ay = quatRotate(q, vec3(0.0, scl.y, 0.0)) * uScale;
+  vec3 az = quatRotate(q, vec3(0.0, 0.0, scl.z)) * uScale;
+  vec3 vx = vec3(dot(ax, right), dot(ax, up), -dot(ax, back));
+  vec3 vy = vec3(dot(ay, right), dot(ay, up), -dot(ay, back));
+  vec3 vz = vec3(dot(az, right), dot(az, up), -dot(az, back));
+  float s00 = vx.x * vx.x + vy.x * vy.x + vz.x * vz.x;
+  float s01 = vx.x * vx.y + vy.x * vy.y + vz.x * vz.y;
+  float s02 = vx.x * vx.z + vy.x * vy.z + vz.x * vz.z;
+  float s11 = vx.y * vx.y + vy.y * vy.y + vz.y * vz.y;
+  float s12 = vx.y * vx.z + vy.y * vy.z + vz.y * vz.z;
+  float s22 = vx.z * vx.z + vy.z * vy.z + vz.z * vz.z;
+  float fx = uRes.y / (2.0 * uTanHalfFov);
+  float invZ = 1.0 / z;
+  float invZ2 = invZ * invZ;
+  float j00 = fx * invZ;
+  float j02 = -fx * x * invZ2;
+  float j11 = fx * invZ;
+  float j12 = -fx * y * invZ2;
+  float r0c0 = j00 * s00 + j02 * s02;
+  float r0c1 = j00 * s01 + j02 * s12;
+  float r0c2 = j00 * s02 + j02 * s22;
+  float r1c1 = j11 * s11 + j12 * s12;
+  float r1c2 = j11 * s12 + j12 * s22;
+  float a = r0c0 * j00 + r0c2 * j02 + uLowPass;
+  float b = r0c1 * j11 + r0c2 * j12;
+  float c = r1c1 * j11 + r1c2 * j12 + uLowPass;
+  float det = a * c - b * b;
+  if (det <= 1e-6) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float invDet = 1.0 / det;
+  float mid = 0.5 * (a + c);
+  float lambda = mid + sqrt(max(0.0, mid * mid - det));
+  float radius = uSigma * sqrt(max(lambda, 0.0));
+  if (radius < 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  radius = min(radius, uMaxRadius);
+  float px = (x * invZ / (uAspect * uTanHalfFov) * 0.5 + 0.5) * uRes.x;
+  float py = (y * invZ / uTanHalfFov * 0.5 + 0.5) * uRes.y;
+  vec2 pix = vec2(px, py) + position.xy * radius;
+  gl_Position = vec4(pix.x / uRes.x * 2.0 - 1.0, pix.y / uRes.y * 2.0 - 1.0, 0.0, 1.0);
+  vPix = position.xy * radius;
+  vConic = vec3(c * invDet, -b * invDet, a * invDet);
+  vOpacity = opacity;
+  vZ = z;
+  vColor = shade(idx, p3.rgb, normalize(rel));
+}
+`;
+
+export const SPLAT_FRAG = /* glsl */ `precision highp float;
+precision highp int;
+
+uniform sampler2D uDepth;
+uniform vec3 uCamPos;
+uniform mat3 uCamRot;
+uniform float uTanHalfFov;
+uniform float uAspect;
+uniform vec2 uFull;
+uniform vec2 uView;
+uniform float uDepthBias;
+uniform float uDepthSlope;
+uniform float uExposure;
+
+flat in vec3 vConic;
+flat in vec3 vColor;
+flat in float vOpacity;
+flat in float vZ;
+in vec2 vPix;
+out vec4 fragColor;
+
+void main() {
+  float power = -0.5 * (vConic.x * vPix.x * vPix.x + 2.0 * vConic.y * vPix.x * vPix.y + vConic.z * vPix.y * vPix.y);
+  if (power > 0.0) discard;
+  float alpha = vOpacity * exp(power);
+  if (alpha < 1.0 / 255.0) discard;
+  vec2 fc = gl_FragCoord.xy;
+  vec2 dp = clamp(fc * uView / uFull, vec2(0.0), uView - 1.0);
+  float sdfT = texelFetch(uDepth, ivec2(dp), 0).r;
+  vec2 ndc = fc / uFull * 2.0 - 1.0;
+  vec3 rd = normalize(uCamRot * vec3(ndc.x * uAspect * uTanHalfFov, ndc.y * uTanHalfFov, -1.0));
+  vec3 fwd = -uCamRot[2];
+  float tSplat = vZ / max(dot(rd, fwd), 1e-4);
+  if (sdfT < 29000.0 && tSplat > sdfT * (1.0 + uDepthSlope) + uDepthBias) discard;
+  fragColor = vec4(vColor * (alpha * uExposure), alpha);
+}
+`;
+
+export const COMBINE_VERT = /* glsl */ `precision highp float;
+in vec3 position;
+void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+
+export const COMBINE_FRAG = /* glsl */ `precision highp float;
+precision highp int;
+uniform sampler2D uSplat;
+uniform sampler2D uSdf;
+uniform vec2 uFull;
+uniform vec2 uView;
+uniform int uTonemap;
+uniform float uVignette;
+uniform float uGrainSeed;
+out vec4 fragColor;
+${TONEMAP_GLSL}
+float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+void main() {
+  ivec2 sp = ivec2(gl_FragCoord.xy);
+  vec4 s = texelFetch(uSplat, sp, 0);
+  vec2 dp = clamp(gl_FragCoord.xy * uView / uFull, vec2(0.0), uView - 1.0);
+  vec4 sdf = texelFetch(uSdf, ivec2(dp), 0);
+  float a = clamp(s.a, 0.0, 1.0);
+  vec3 lin = s.rgb + sdf.rgb * (1.0 - a);
+  if (uVignette > 0.0) {
+    vec2 q = gl_FragCoord.xy / uFull;
+    float vig = pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.25);
+    lin = s.rgb * mix(1.0, vig, clamp(uVignette, 0.0, 1.0)) + sdf.rgb * (1.0 - a);
+  }
+  vec3 c = uTonemap == 1 ? pbrNeutral(max(lin, 0.0)) : aces(max(lin, 0.0));
+  c = pow(c, vec3(1.0 / 2.2));
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float g = h12(gl_FragCoord.xy + fract(uGrainSeed * 0.6180339) * 1000.0) + h12(gl_FragCoord.xy * 1.731 + fract(uGrainSeed * 0.381966) * 1000.0) - 1.0;
+  c += g * clamp(sdf.a, 0.0, 1.0) * (0.15 + 1.6 * l * (1.0 - l));
+  float d = h12(gl_FragCoord.xy + 71.3 + uGrainSeed) + h12(gl_FragCoord.xy * 0.913 + 13.7 + uGrainSeed) - 1.0;
+  c += d / 255.0;
+  fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+`;

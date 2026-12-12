@@ -136,8 +136,10 @@ liquid's own scattering / absorption over twice the thickness, fine procedural r
 - Pool: the heightfield surface above the opaque hit, with terrain steps excluded from the filtered slope.
 - `engine/water` then shades the nearest liquid hit: exact dielectric Fresnel, a reflection ray, a soft sun-shadow ray
   and a refraction ray marched against the scene SDF (one loop, one extra `map()` call site), Beer-Lambert absorption over the thickness
-  behind the surface, in-scattering with the single-scatter albedo (the milky emulsion mode is simply a large
-  scattering coefficient), foam from the aeration mask, a GGX sun glint. It returns premultiplied colour and opacity
+  behind the surface, a scattered veil with the single-scatter albedo (the milky emulsion mode is a large scattering
+  coefficient with a forward phase `g`: the scene behind fades with `absorption + scattering (1 - g)`, so mm-thin
+  sheets and droplets are translucent and cm-thick bodies milky; the veil is lit softly from both sides, not like
+  paint), a little extra whiteness from the aeration mask, GGX glints of the sun and the fill light. It returns premultiplied colour and opacity
   through the engine's existing `atmosphere()` hook, so no engine file changed.
 - Shadows cast by the liquid: the scene's optional `mapShadow()` takes the min of its own field and
   `fluidShadowDist(p)` (a conservative step bound from the occupancy atlas and the density), so jets and splashes
@@ -149,11 +151,12 @@ liquid's own scattering / absorption over twice the thickness, fine procedural r
 | field | unit | emulsion | straight oil |
 |---|---|---|---|
 | `ior` | | 1.34 | 1.47 |
-| `absorption` | 1/m rgb | 3, 1.5, 2 | 4, 9, 30 |
-| `scattering` | 1/m | 260 | 2 |
-| `albedo` | rgb | 0.93, 0.96, 0.94 | 1.0, 0.9, 0.6 |
-| `roughness` | | 0.06 | 0.03 |
-| `foam` | | 0.6 | 0.25 |
+| `absorption` | 1/m rgb | 4, 2, 1.5 | 8, 30, 110 |
+| `scattering` | 1/m | 260 | 0.5 |
+| `phase` (g) | | 0.75 | 0 |
+| `albedo` | rgb | 0.86, 0.92, 0.97 | 1.0, 0.9, 0.6 |
+| `roughness` | | 0.025 | 0.02 |
+| `foam` | | 0.2 | 0.15 |
 
 ## Coolant preset (`engine/fluid/coolant.js`)
 

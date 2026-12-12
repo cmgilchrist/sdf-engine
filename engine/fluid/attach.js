@@ -27,6 +27,7 @@ export function attachFluid(THREE, renderer, sr, fluid, opts = {}) {
   set('uFlFilmTint', new THREE.Vector3(1, 1, 1));
   set('uFlOn', 1);
   set('uWatA', new THREE.Vector4(1.33, 0, 0.05, 1));
+  set('uWatB', new THREE.Vector4(0, 0, 0, 0));
   set('uWatAbsorb', new THREE.Vector3(0.45, 0.09, 0.06));
   set('uWatAlbedo', new THREE.Vector3(1, 1, 1));
   set('uWatFoamColor', new THREE.Vector3(1, 1, 1));
@@ -38,6 +39,7 @@ export function attachFluid(THREE, renderer, sr, fluid, opts = {}) {
   }
   function setWater(w = {}) {
     u.uWatA.value.set(w.ior ?? 1.33, w.scattering ?? 0, w.roughness ?? 0.05, w.foam ?? 1);
+    u.uWatB.value.set(w.phase ?? 0, 0, 0, 0);
     u.uWatAbsorb.value.set(...(w.absorption ?? [0.45, 0.09, 0.06]));
     u.uWatAlbedo.value.set(...(w.albedo ?? [1, 1, 1]));
     u.uWatFoamColor.value.set(...(w.foamColor ?? [1, 1, 1]));

@@ -30,12 +30,13 @@ export const COOLANT_FLUIDS = {
     surfaceTension: 0.035, // N/m (surfactants: about half of water)
     water: {
       ior: 1.34,
-      absorption: [3, 1.5, 2], // 1/m
+      absorption: [4, 2, 1.5], // 1/m
       scattering: 260, // 1/m, milky
-      albedo: [0.93, 0.96, 0.94], // single-scatter albedo: slightly blue-green white
-      roughness: 0.06,
-      foamColor: [0.97, 0.98, 0.97],
-      foam: 0.6,
+      phase: 0.75, // mostly forward scattering: see-through extinction 260 * 0.25 = 65 1/m (translucent in mm, milky in cm)
+      albedo: [0.86, 0.92, 0.97], // single-scatter albedo: slightly blue white
+      roughness: 0.025,
+      foamColor: [0.95, 0.97, 0.98],
+      foam: 0.2,
     },
     film: { tint: [0.9, 0.95, 0.93], darken: 0.35, gloss: 0.9, mobility: 1.0 },
   },
@@ -46,12 +47,13 @@ export const COOLANT_FLUIDS = {
     surfaceTension: 0.03,
     water: {
       ior: 1.47,
-      absorption: [4, 9, 30], // amber
-      scattering: 2,
+      absorption: [8, 30, 110], // 1/m: warm tint at 5 mm, deep amber at 2-3 cm
+      scattering: 0.5,
+      phase: 0,
       albedo: [1.0, 0.9, 0.6],
-      roughness: 0.03,
+      roughness: 0.02,
       foamColor: [0.95, 0.9, 0.75],
-      foam: 0.25,
+      foam: 0.15,
     },
     film: { tint: [0.85, 0.62, 0.25], darken: 0.5, gloss: 1.0, mobility: 0.35 },
   },

@@ -36,10 +36,11 @@ uniform vec4 uFlFilmInfo;      // max thickness (m), on, darken, gloss
 uniform vec3 uFlFilmTint;
 uniform float uFlOn;
 uniform vec4 uWatA;            // ior, scattering, roughness, foam
+uniform vec4 uWatB;            // scattering anisotropy g (phase), unused x3
 uniform vec3 uWatAbsorb, uWatAlbedo, uWatFoamColor;
 
 Water fluidWater() {
-  Water w; w.ior = uWatA.x; w.scattering = uWatA.y; w.roughness = uWatA.z; w.foam = uWatA.w;
+  Water w; w.ior = uWatA.x; w.scattering = uWatA.y; w.roughness = uWatA.z; w.foam = uWatA.w; w.phase = uWatB.x;
   w.absorption = uWatAbsorb; w.albedo = uWatAlbedo; w.foamColor = uWatFoamColor;
   return w;
 }
@@ -191,7 +192,8 @@ vec4 fluidAtmosphere(vec3 ro, vec3 rd, float tHit, Env e) {
     h.foam = v.g;
     // self occlusion: liquid just outside the surface along the normal (folds, the root of a splash)
     h.occ = 1.0 - 0.75 * smoothstep(0.1, 0.9, fluidDensity(h.p + h.n * uFlGrid.x * 1.6) / uFlGrid.w * 0.5);
-    h.thickness = fluidThickness(h.p, waterRefractDir(rd, h.n, w.ior), max(tHit - tP, 1e-3));
+    // the splat kernel inflates the iso-surface by about half a cell on each side of a thin sheet / droplet
+    h.thickness = max(fluidThickness(h.p, waterRefractDir(rd, h.n, w.ior), max(tHit - tP, 1e-3)) - 0.5 * uFlGrid.x, 0.2 * uFlGrid.x);
   } else {
     h.t = tW; h.p = ro + rd * tW; h.n = nW; h.foam = pfoam; h.occ = 1.0;
     vec3 T = waterRefractDir(rd, nW, w.ior);

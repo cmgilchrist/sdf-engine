@@ -1,0 +1,198 @@
+# Fluid and water (engine/fluid, engine/water)
+
+A GPU particle liquid for SDF scenes, rendered by raymarching like everything else in the engine: no meshes, no
+screen-space tricks. Three coupled representations carry the liquid, each where it is cheap and looks right:
+
+| representation | what it carries | where |
+|---|---|---|
+| particles (MLS-MPM, or PBF as the SPH baseline) | jets, splashes, fast sheets over parts | `engine/fluid/fluid.js`, `sim.glsl.js` |
+| shallow-water heightfield (virtual pipes) | pools on horizontal surfaces, run-off into a trough, drains | same |
+| thin film (surface band volume) | sheeting and streaks on walls and windows, the wet look | same |
+
+`engine/water` shades every liquid surface (generic: nothing in it knows about coolant or particles).
+The demo is `engine/examples/coolant/` (a generic benchtop mill built from SDF primitives).
+
+It is physically based and tuned to look convincing in real time. It is not a CFD solver: see Limits.
+
+## Pipeline per 60 Hz frame
+
+```
+machine pose (engine/kinematics) -> collider uniforms + nozzle emitters (coolant preset)
+  substeps x [ P2G scatter -> grid update -> G2P + advect + SDF collision + emit + convert ]      (MLS-MPM)
+  deposits: particles that settled -> heightfield source / film source (point scatter)
+  heightfield: N x [ pipe fluxes -> depth ]  (+ deposits, + film run-off, - drains)
+  film: advect along the SDF tangent plane, sources, run-off, drying
+  render volume: splat particles -> smooth -> coarse occupancy
+scene program (engine/render): map() march -> shading (film in material()) -> atmosphere(): liquid march + engine/water
+```
+
+Everything runs in the renderer's own WebGL2 context (float render targets, additive point scatter, fullscreen
+passes), so the scene program samples the simulation's textures directly: `attachFluid()` wraps them as
+`THREE.ExternalTexture` and registers the uniforms `FLUID_RENDER_GLSL` declares.
+
+### Why WebGL2 GPGPU and not WebGPU compute (today)
+
+The raymarcher is WebGL2. A WebGPU simulation has to hand its fields to it through a canvas copy
+(`texImage2D(webgpuCanvas)`), per field, per frame. On this project's CI box (headless Chrome 157, SwiftShader for both
+APIs) that copy returned zeros from an `rgba16float` WebGPU canvas and then lost the GPU process, so the path could not
+be validated, and it cannot be measured before the supervisor's RTX run. The solver chosen as default (MLS-MPM) needs
+only scatter-add, a grid pass and gather, which WebGL2 does natively (additive blending into float targets), with no
+neighbour search; so the compute-shader advantage is small for it, and the copy and the one-frame latency are avoided.
+The simulation is therefore WebGL2-only, in the renderer's context. Feature needs: `EXT_color_buffer_float`, 5 draw
+buffers; `EXT_float_blend` is used when present (32-bit scatter targets, else 16-bit; PBF requires it). When the
+engine's WebGPU renderer lands, the passes map one to one onto compute passes (scatter -> atomics or sorted gather)
+and the handoff disappears; `createFluid`'s API does not expose GL objects except `fluid.textures`.
+
+## Solvers
+
+### MLS-MPM (default)
+
+Moving-least-squares material point method with APIC transfers (Hu et al. 2018; Jiang et al. 2015), weakly
+compressible liquid:
+
+- Particles carry position, velocity, the affine matrix C and a density estimate. Quadratic B-spline weights over
+  3x3x3 nodes.
+- P2G: one `GL_POINTS` draw, 3 instances (z slices), point size 3, additive blending into a 2D atlas of the grid.
+  Momentum per unit mass `w (v + A d)` with `A = C + dt 4/dx^2 / rho* (p I - nu (C + C^T))`, pressure
+  `p = c^2 max(rho* - 1, 0)` (one-sided: no tension, so sprays break up instead of clumping).
+- Grid: momentum -> velocity, gravity, closed box walls.
+- G2P: gather velocity, C and density, advect, collide, emit, convert.
+- Time step: explicit. `dx / dt` is the budget shared by the signal speed (`c = 0.45 dx/dt`) and the particle speed
+  (clamped at `0.95 dx/dt`). With the presets that is about 2.3 m/s, which is why the coolant preset scales real nozzle
+  speeds down (`velocityScale`).
+
+### PBF (the SPH baseline, `solver: 'pbf'`)
+
+Position based fluids (Macklin & Mueller 2013) with poly6 / spiky kernels, one-sided density constraint, XSPH.
+WebGL2 has no compute or sort, so the neighbour grid is a point scatter with MAX blending: a cell (half the kernel
+radius) keeps up to four particle indices, one per `index % 4` class. Two particles of the same class in one cell lose
+one for that step (a stochastic neighbour list). Each solver iteration reads 5x5x5 cells twice.
+
+### Comparison (what decided the default)
+
+Same scene, emitters, collision, conversion and rendering; draft preset; SwiftShader (correctness box, not the RTX):
+
+| | MLS-MPM | PBF |
+|---|---|---|
+| passes per substep | 3 (scatter, grid, gather) | 2 + 2 per iteration (predict, cell scatter, lambda, delta) |
+| texture reads per particle and substep | 27 grid nodes + 5 SDF | 2 x iterations x (125 cells + neighbours) + SDF |
+| scales with | grid nodes + live particles | live particles x neighbourhood |
+| jets from the nozzles | coherent streams that reach the tool | particles bunch at the nozzle exits and reach the tool late |
+| impact on the part | spreads sideways as a sheet (grid pressure) | bouncy, noisy; pairs that lose a neighbour slot pass through each other |
+| stability at the 60 Hz budget | stable at the CFL clamp | needs more iterations than fit to hold density |
+
+MLS-MPM is the default: at the same substep count it gives the better picture and needs fewer and cheaper passes. The
+RTX numbers are for the supervisor to take: `SOLVERS=mpm,pbf node engine/fluid/bench.mjs` prints both.
+
+## Collision with the scene SDF
+
+`opts.collider = { glsl, uniforms, sdf, sdfStatic, velocity }`: the scene's distance field as self-contained GLSL, the
+same text the renderer's `map()` uses, compiled into the particle, film and terrain shaders. Per particle and substep:
+distance, normal by a 4-tap gradient, push-out to the particle radius, Coulomb friction and restitution in the frame of
+the solid (`velocity(p)` returns the velocity of the nearest solid, so a moving head pushes liquid and a spinning tool
+flings it). Collider uniforms (`fluid.setColliderUniforms`) follow the kinematic chain every frame.
+
+## Heightfield (pooling and draining)
+
+Virtual pipes (Mei, Decaudin & Hu 2007) on a grid over the box's XZ rectangle. The terrain is the first surface of
+the static scene field seen from above (`sdfStatic`, baked by sphere tracing; `fluid.rebakeTerrain()`). Pipe area follows
+the local depth (clamped to keep the explicit step stable), thin layers get laminar bed friction `3 nu / h^2`. Drains
+(`setDrains`) remove depth at a rate inside a radius. Particles join the pool at a rate once they are slow on the
+terrain or inside standing liquid; a fast particle that plunges into a pool either bounces back up (splash) or merges,
+and strong impacts eject pool liquid as new particles (volume is taken out of the pool again).
+
+## Thin film
+
+A thickness field on the grid nodes within a narrow band of the surface (a sparse volume near the surface; no surface
+parameterisation needed, so it works on any SDF). Each node looks up the film at its closest surface point and advects
+it with the lubrication velocity `u = mobility w^2 g_t`, `g_t` = gravity projected into the tangent plane of the SDF.
+A fixed streak pattern across the flow modulates the mobility, which breaks sheets into rivulets. Particles that end on
+a steep surface feed it; on horizontal terrain it runs off into the heightfield; a wetness channel dries slowly.
+Rendering (`fluidFilmMaterial` in the scene's `material()`): darkening, low roughness, a milky or tinted layer from the
+liquid's own scattering / absorption over twice the thickness, fine procedural rivulet detail on steep faces.
+
+## Rendering
+
+- Particles -> density volume: B-spline splat (the same scatter as P2G) + a light tent filter; the liquid surface is
+  the iso-surface `rho* = iso` (a metaball-style field). A 1/4-resolution, dilated occupancy atlas lets rays skip empty
+  blocks; inside occupied blocks the march steps a fraction of a cell and bisects the crossing.
+- Pool: the heightfield surface above the opaque hit, with terrain steps excluded from the filtered slope.
+- `engine/water` then shades the nearest liquid hit: exact dielectric Fresnel, a reflection ray and a refraction ray
+  marched against the scene SDF (one loop, one extra `map()` call site), Beer-Lambert absorption over the thickness
+  behind the surface, in-scattering with the single-scatter albedo (the milky emulsion mode is simply a large
+  scattering coefficient), foam from the aeration mask, a GGX sun glint. It returns premultiplied colour and opacity
+  through the engine's existing `atmosphere()` hook, so no engine file changed.
+
+`Water` parameters (`engine/water/index.js` `WATER_PRESETS`, `COOLANT_FLUIDS[..].water`):
+
+| field | unit | emulsion | straight oil |
+|---|---|---|---|
+| `ior` | | 1.34 | 1.47 |
+| `absorption` | 1/m rgb | 3, 1.5, 2 | 4, 9, 30 |
+| `scattering` | 1/m | 260 | 2 |
+| `albedo` | rgb | 0.93, 0.96, 0.94 | 1.0, 0.9, 0.6 |
+| `roughness` | | 0.06 | 0.03 |
+| `foam` | | 0.6 | 0.25 |
+
+## Coolant preset (`engine/fluid/coolant.js`)
+
+- Nozzles are attachments to any link of a `KinematicChain` (link-local exit point), aimed at the tool tip (`'auto'`)
+  or along a fixed link-local vector. They ride the head.
+- M08 / M09 flood on / off; M88 / M89 through-spindle coolant (exits at the tool tip along the tool axis). Valves ramp.
+- Per nozzle `pressureBar` and `flowLpm`: exit speed `cd sqrt(2 dp / rho)`, exit area from continuity, emission rate
+  `flow / particleVolume`. `velocityScale` and `maxSpeed` map the physical speed into what the grid resolves; the
+  simulation widens the stream so the flow stays right at the reduced speed.
+- `fluid: 'emulsion' | 'oil'` selects properties and appearance.
+
+## Quality presets and cost knobs
+
+`FLUID_PRESETS` (simulation; `?fluid=` in the demo, default = the render quality):
+
+| preset | cell | grid (demo box) | particle budget | substeps | heightfield cell | PBF iterations |
+|---|---|---|---|---|---|---|
+| draft | 10 mm | 65 x 49 x 49 | 16 k (8 per cell) | 4 | 4 mm | 2 |
+| high | 6.4 mm | 101 x 76 x 76 | 32 k (4 per cell) | 6 | 2.5 mm | 2 |
+| ultra | 5 mm | 129 x 97 x 97 | 65 k | 8 | 2 mm | 3 |
+
+Render side (GLSL defines, per engine quality): `FLUID_STEPS` (48 draft / 96), `WATER_STEPS` (20 / 40 / 80 scene-ray
+steps), `WATER_REFRACT` (draft: straight-through transparency instead of a refraction ray), `WATER_MAX_DIST`.
+The engine's own draft / high / ultra presets and adaptive resolution apply unchanged. To fit 16.6 ms on the RTX after
+measuring: lower `substeps` or the particle budget first (simulation), then `WATER_STEPS`, then the grid cell.
+
+## API
+
+```js
+import { createFluid, attachFluid, createCoolant, FLUID_RENDER_GLSL, FLUID_FILM_DECL } from 'engine/fluid/index.js';
+import { WATER_GLSL, waterDefines } from 'engine/water/index.js';
+
+const fluid = createFluid(gl, { bounds, solver: 'mpm', quality: 'high',
+  collider: { glsl, uniforms, sdf: 'mcSdf', sdfStatic: 'mcSdfStatic', velocity: 'mcVel' } });
+const link = attachFluid(THREE, renderer, sr, fluid, { water, film });   // before the first sr.render()
+// per frame
+fluid.setColliderUniforms(uniforms); fluid.setEmitters(coolant.emitters()); fluid.step(1 / 60); link.update();
+```
+
+Scene GLSL: see `engine/examples/coolant/model.js` (film in `material()`, liquid in `atmosphere()`).
+
+## Run
+
+```sh
+cd engine && npm start                         # http://localhost:5178/examples/coolant/preview.html
+#   ?view=hero|tool|wall|top  ?quality=draft|high|ultra  ?fluid=draft|high|ultra  ?solver=mpm|pbf  ?coolant=emulsion|oil
+node fluid/bench.mjs                           # RTX: JSON line per preset, whole-frame GPU ms mean / p95 at 1920x1080
+node fluid/render.mjs                          # stills + mp4 into $OUT (GPU=1 on the RTX; SwiftShader otherwise)
+node fluid/test/coolant.test.mjs && node examples/coolant/machine.test.mjs && node fluid/fluid.test.mjs
+```
+
+## Limits
+
+- Speeds are capped near `dx / dt` (about 2.3 m/s with the presets); real flood coolant leaves a nozzle at 5-15 m/s.
+- Weakly compressible: deep particle volumes squash a little. Standing liquid is meant to live in the heightfield.
+- The heightfield has one layer: no liquid under overhangs, and the terrain is the static scene (a moving table would
+  need a rebake per frame). Liquid on top of moving parts is film, not pool.
+- Film resolution is the grid cell; finer rivulets are a shading pattern, not simulated.
+- No surface tension, no air phase; foam is a shading mask from spray density and speed.
+- The liquid does not cast shadows and is not seen in the opaque scene's own reflections or in ultra's bounces.
+- Refraction uses a slab approximation for the exit interface.
+- Volume is conserved approximately (deposits are exact; film run-off and splash births are rate matched).
+- The workpiece does not change shape (no material removal).

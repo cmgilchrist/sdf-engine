@@ -1,0 +1,160 @@
+// Coolant demo page: the benchtop mill runs its 20 s script (spindle on, M08 flood, two passes, M09, M88 through-spindle
+// pecks, M89) while engine/fluid simulates the coolant in the renderer's GL context and engine/water shades it.
+// URL (besides the raylab options ?view= ?quality= ?shot=..):
+//   ?solver=mpm|pbf          particle solver (default mpm)
+//   ?fluid=draft|high|ultra  simulation preset (default: the render quality)
+//   ?coolant=emulsion|oil    liquid appearance + properties
+//   ?bench=1                 benchmark mode: plays the script at a pinned internal scale of 1 and exposes
+//                            window.__bench = { frames, gpuMsMean, gpuMsP95, fps, timer } (whole-frame GPU time: simulation +
+//                            raymarch + TAA + display, one timer query per frame; `timer: 'interval'` without the extension)
+// Offline frames (engine/fluid/render.mjs): window.__coolant.renderAt(t, { spp }) steps the simulation to t at 60 Hz.
+import * as THREE from 'three';
+import { createRayLab } from '../../host/index.js';
+import model, { COLLIDER } from './model.js';
+import { VIEWS } from './views.js';
+import { createMachine } from './machine.js';
+import { createFluid, attachFluid, createCoolant, COOLANT_FLUIDS } from '../../fluid/index.js';
+
+const Q = new URLSearchParams(location.search);
+const bench = Q.get('bench') === '1';
+const quality = (Q.get('quality') || 'high').toLowerCase();
+const fluidQuality = (Q.get('fluid') || (quality === 'low' ? 'draft' : quality)).toLowerCase();
+const solver = (Q.get('solver') || 'mpm').toLowerCase();
+const coolantName = COOLANT_FLUIDS[Q.get('coolant')] ? Q.get('coolant') : 'emulsion';
+const FRAME = 1 / 60;
+
+// bench: one TIME_ELAPSED query can be active per context, so the page owns the extension and the renderer runs without
+let timerExt = null;
+if (bench) {
+  const orig = WebGL2RenderingContext.prototype.getExtension;
+  WebGL2RenderingContext.prototype.getExtension = function (name) {
+    if (name === 'EXT_disjoint_timer_query_webgl2') { timerExt = timerExt || orig.call(this, name); return null; }
+    return orig.call(this, name);
+  };
+}
+
+const machine = createMachine();
+let fluid = null, link = null, coolant = null, simFrames = 0, headVel = [0, 0, 0];
+
+function init(sr, renderer) {
+  const gl = renderer.getContext();
+  fluid = createFluid(gl, { bounds: machine.bounds, solver, quality: fluidQuality, collider: COLLIDER });
+  fluid.setDrains(machine.drains);
+  fluid.setColliderUniforms(machine.apply(0).uniforms);
+  coolant = createCoolant({
+    chain: machine.chain,
+    nozzles: machine.nozzles.map((n) => ({ id: n.id, link: n.link, pos: n.pos, kind: 'flood', aim: 'auto', aimOffset: [0, 0.012, 0], pressureBar: 0.6, flowLpm: 24, spread: 0.035 })),
+    toolTip: machine.toolTipLocal,
+    tsc: { pressureBar: 20, flowLpm: 9, spread: 0.12 },
+    fluid: coolantName,
+    // a 6 mm grid cannot resolve 10 m/s jets at 60 Hz: exit speeds are scaled down and clamped to the solver's CFL limit
+    velocityScale: 0.22, maxSpeed: fluid.info.maxSpeed * 0.9,
+    particleVolume: fluid.info.particleVolume,
+  });
+  link = attachFluid(THREE, renderer, sr, fluid, { water: coolant.fluid.water, film: coolant.fluid.film });
+  renderer.resetState();
+}
+
+function simFrame() {
+  const t = (simFrames + 1) * FRAME;
+  const s = machine.apply(t);
+  headVel = s.headVel;
+  coolant.setProgramState({ flood: s.flood, tsc: s.tsc });
+  coolant.update(FRAME);
+  fluid.setColliderUniforms(s.uniforms);
+  fluid.setEmitters(coolant.emitters({ linkVelocity: () => headVel }));
+  fluid.step(FRAME);
+  simFrames++;
+}
+// advance the simulation to script time t (60 Hz fixed steps). Live: at most `maxSteps` per call (a scrub skips ahead).
+function advance(t, maxSteps = Infinity) {
+  const target = Math.round(t / FRAME);
+  if (target < simFrames) { fluid.reset(); coolant.setProgramState({ flood: false, tsc: false }); coolant.update(10); simFrames = 0; }
+  if (target - simFrames > maxSteps) {
+    if (target - simFrames > 30) simFrames = target - maxSteps;   // scrubbed far ahead: do not replay
+    else simFrames = Math.max(simFrames, target - maxSteps);
+  }
+  let n = 0;
+  while (simFrames < target) { simFrame(); n++; }
+  return n;
+}
+
+// ---- bench: whole-frame GPU ms
+const B = { frames: 0, gpuMsMean: null, gpuMsP95: null, fps: null, timer: 'interval', samples: [], intervals: [], last: 0, active: null, pending: [] };
+function benchTick(gl) {
+  const now = performance.now();
+  if (B.last) { B.intervals.push(now - B.last); if (B.intervals.length > 600) B.intervals.shift(); }
+  B.last = now;
+  if (timerExt) {
+    B.timer = 'query';
+    if (B.active) { gl.endQuery(timerExt.TIME_ELAPSED_EXT); B.pending.push(B.active); B.active = null; }
+    while (B.pending.length && gl.getQueryParameter(B.pending[0], gl.QUERY_RESULT_AVAILABLE)) {
+      const q = B.pending.shift();
+      if (!gl.getParameter(timerExt.GPU_DISJOINT_EXT)) B.samples.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+      gl.deleteQuery(q);
+    }
+    if (B.pending.length < 8) { B.active = gl.createQuery(); gl.beginQuery(timerExt.TIME_ELAPSED_EXT, B.active); }
+  } else if (B.intervals.length) B.samples.push(B.intervals[B.intervals.length - 1]);
+  if (B.samples.length > 600) B.samples.splice(0, B.samples.length - 600);
+  const s = [...B.samples].sort((a, b) => a - b);
+  B.frames = s.length;
+  if (s.length) { B.gpuMsMean = s.reduce((a, b) => a + b, 0) / s.length; B.gpuMsP95 = s[Math.min(s.length - 1, Math.floor(s.length * 0.95))]; }
+  if (B.intervals.length) B.fps = 1000 / (B.intervals.reduce((a, b) => a + b, 0) / B.intervals.length);
+}
+if (bench) {
+  window.__bench = { get frames() { return B.frames; }, get gpuMsMean() { return B.gpuMsMean; }, get gpuMsP95() { return B.gpuMsP95; }, get fps() { return B.fps; },
+    get timer() { return B.timer; }, reset() { B.samples.length = 0; B.intervals.length = 0; B.frames = 0; },
+    info: () => ({ solver, fluid: fluidQuality, quality, coolant: coolantName, grid: fluid?.info.grid, particles: fluid?.info.particles, substeps: fluid?.info.substeps }) };
+}
+
+const lab = createRayLab({
+  title: `COOLANT · ${solver.toUpperCase()} · ${coolantName}`,
+  model,
+  views: VIEWS,
+  toggles: [],
+  panel: [],
+  demos: [],
+  onFrame(ctx) {
+    const renderer = window.__rayLab.renderer;
+    if (!fluid) init(ctx.sr, renderer);
+    if (bench) benchTick(renderer.getContext());
+    const t = ((ctx.t % machine.duration) + machine.duration) % machine.duration;
+    // live: follow the timeline (catching up at most 2 simulation frames per drawn frame); shot: simulate up to t
+    const stepped = advance(t, ctx.shot ? Infinity : 2);
+    const s = machine.apply(simFrames * FRAME);
+    ctx.setUniform('mcHead', s.uniforms.mcHead);
+    ctx.setUniform('mcHeadVel', s.uniforms.mcHeadVel);
+    if (stepped || ctx.shot) link.update();
+    return s;
+  },
+});
+if (!Q.get('shot')) {
+  lab.play?.();
+  // coolant type switch (live): appearance + film; the reload links switch solver
+  const bar = document.createElement('div');
+  bar.style.cssText = 'position:fixed;left:12px;top:44px;display:flex;gap:6px;z-index:2;font:10px ui-monospace,monospace;letter-spacing:.12em';
+  const btn = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn;
+    b.style.cssText = 'font:inherit;letter-spacing:inherit;background:rgba(10,15,26,.7);color:#e9eef5;border:1px solid #2a3444;padding:5px 9px;cursor:pointer'; bar.appendChild(b); };
+  btn('EMULSION', () => window.__coolant.setCoolant('emulsion'));
+  btn('STRAIGHT OIL', () => window.__coolant.setCoolant('oil'));
+  for (const sv of ['mpm', 'pbf']) btn(`SOLVER ${sv.toUpperCase()}`, () => { const u = new URL(location.href); u.searchParams.set('solver', sv); location.href = u.href; });
+  document.body.appendChild(bar);
+}
+if (bench) lab.sr.pinScale = 1;
+
+// offline frame sequence (engine/fluid/render.mjs): simulate to t, then a full-quality still of that state
+window.__coolant = {
+  lab, machine, get fluid() { return fluid; }, get coolant() { return coolant; }, get simFrames() { return simFrames; },
+  setCoolant(name) { if (!coolant) return; coolant.setFluid(name); link.setWater(coolant.fluid.water); link.setFilm(coolant.fluid.film); },
+  async renderAt(t, { spp = 4, seed = 0 } = {}) {
+    const sr = lab.sr;
+    advance(t);
+    const s = machine.apply(simFrames * FRAME);
+    sr.setUniform('mcHead', s.uniforms.mcHead);
+    sr.setUniform('mcHeadVel', s.uniforms.mcHeadVel);
+    link.update();
+    sr.setCamera(lab.camera);
+    const r = await sr.renderShot({ spp, seed });
+    return { t, simFrames, ms: Math.round(r.ms), stats: undefined };
+  },
+};

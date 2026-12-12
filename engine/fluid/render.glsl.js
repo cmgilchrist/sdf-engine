@@ -1,0 +1,201 @@
+// Renderer side of engine/fluid: GLSL that turns the simulation's textures into a raymarched liquid surface inside a
+// scene model, shaded by engine/water. No meshes: the particles are splatted into a density volume (metaball-style
+// field) and the iso-surface is marched; the shallow-water pool is a heightfield surface; the thin film is a wet layer
+// applied in the scene's material().
+//
+// Scene model usage (after map(), material() and WATER_GLSL):
+//   ${FLUID_RENDER_GLSL}
+//   void material(...) { ...; fluidFilmMaterial(p, n, m); }        // forward-declared by FLUID_FILM_DECL before material()
+//   vec4 atmosphere(vec3 ro, vec3 rd, float tHit, Env e) { return fluidAtmosphere(ro, rd, tHit, e); }
+//   float mapShadow(vec3 p) { return min(sceneDistance(p), fluidShadowDist(p)); }   // optional: the liquid casts shadows
+// The uniforms are fed by attachFluid() (./attach.js).
+// Cost knob: FLUID_STEPS (march iterations through the fluid box; defaults per engine quality preset).
+
+export const FLUID_FILM_DECL = /* glsl */ `
+void fluidFilmMaterial(vec3 p, vec3 n, inout Mat m);
+`;
+
+export const FLUID_RENDER_GLSL = /* glsl */ `
+// ================================================================ engine/fluid: liquid surface from the simulation
+#ifndef FLUID_STEPS
+#if ENGINE_QUALITY == 0
+#define FLUID_STEPS 48
+#else
+#define FLUID_STEPS 96
+#endif
+#endif
+uniform sampler2D uFlVol;      // density atlas: r density (1 = rest), g aeration, b speed
+uniform sampler2D uFlCoarse;   // coarse occupancy atlas (1/4 resolution, dilated)
+uniform sampler2D uFlHf;       // heightfield: r depth, g terrain height, b impact speed
+uniform sampler2D uFlFilm;     // film atlas: r thickness (m), a wetness
+uniform vec3 uFlBMin, uFlBMax, uFlN, uFlCN;
+uniform vec4 uFlGrid;          // dx, tilesX, coarse tilesX, iso density
+uniform vec4 uFlHfRect;        // xz min, xz size
+uniform vec4 uFlHfInfo;        // texel size (m), min depth (m), on, splash speed
+uniform vec4 uFlFilmInfo;      // max thickness (m), on, darken, gloss
+uniform vec3 uFlFilmTint;
+uniform float uFlOn;
+uniform vec4 uWatA;            // ior, scattering, roughness, foam
+uniform vec3 uWatAbsorb, uWatAlbedo, uWatFoamColor;
+
+Water fluidWater() {
+  Water w; w.ior = uWatA.x; w.scattering = uWatA.y; w.roughness = uWatA.z; w.foam = uWatA.w;
+  w.absorption = uWatAbsorb; w.albedo = uWatAlbedo; w.foamColor = uWatFoamColor;
+  return w;
+}
+// trilinear lookup of a grid atlas at world p (2 bilinear taps)
+vec4 fluidAtlas(sampler2D tex, vec3 p) {
+  vec3 g = clamp((p - uFlBMin) / uFlGrid.x, vec3(0.0), uFlN - 1.0);
+  float z0 = floor(g.z), fz = g.z - z0, z1 = min(z0 + 1.0, uFlN.z - 1.0), tx = uFlGrid.y;
+  vec2 inv = 1.0 / vec2(textureSize(tex, 0));
+  vec2 a = (g.xy + 0.5 + vec2(mod(z0, tx), floor(z0 / tx)) * uFlN.xy) * inv;
+  vec2 b = (g.xy + 0.5 + vec2(mod(z1, tx), floor(z1 / tx)) * uFlN.xy) * inv;
+  return mix(texture(tex, a), texture(tex, b), fz);
+}
+float fluidDensity(vec3 p) { return fluidAtlas(uFlVol, p).r; }
+vec3 fluidNormal(vec3 p) {
+  float e = uFlGrid.x * 0.75;
+  vec3 n = vec3(0.0);
+  for (int i = ENGINE_ZERO; i < 4; i++) { vec3 o = waterTetra(i); n -= o * fluidDensity(p + o * e); }
+  return normalize(n + vec3(0.0, 1e-5, 0.0));
+}
+// first crossing of the density iso-surface along the ray in [t0, t1]; empty coarse cells are skipped whole
+bool fluidMarch(vec3 ro, vec3 rd, float t0, float t1, out float tHit) {
+  tHit = 0.0;
+  float a, b;
+  rd += step(abs(rd), vec3(1e-6)) * 1e-6;
+  if (!engineBoxClip(ro, rd, uFlBMin, uFlBMin + (uFlN - 1.0) * uFlGrid.x, a, b)) return false;
+  float dx = uFlGrid.x, cs = dx * 4.0, iso = uFlGrid.w;
+  float t = max(max(a, 0.0), t0) + dx * 0.01, tEnd = min(b, t1), last = dx;
+  vec3 inv = 1.0 / rd;
+  int ctx = int(uFlGrid.z);
+  for (int i = ENGINE_ZERO; i < FLUID_STEPS; i++) {
+    if (t >= tEnd) return false;
+    vec3 p = ro + rd * t;
+    ivec3 c = clamp(ivec3(floor((p - uFlBMin) / cs)), ivec3(0), ivec3(uFlCN) - 1);
+    float occ = texelFetch(uFlCoarse, ivec2(c.x + (c.z % ctx) * int(uFlCN.x), c.y + (c.z / ctx) * int(uFlCN.y)), 0).r;
+    if (occ < iso) {
+      vec3 cmin = uFlBMin + vec3(c) * cs;
+      vec3 tb = max((cmin - ro) * inv, (cmin + cs - ro) * inv);
+      t = max(min(min(tb.x, tb.y), tb.z), t) + dx * 0.05; last = dx * 0.05;
+      continue;
+    }
+    float d = fluidDensity(p);
+    if (d > iso) {
+      float ta = t - last, tb = t;
+      for (int k = ENGINE_ZERO; k < 4; k++) { float tm = 0.5 * (ta + tb); if (fluidDensity(ro + rd * tm) > iso) tb = tm; else ta = tm; }
+      tHit = tb; return tHit < tEnd;
+    }
+    last = dx * mix(0.9, 0.3, clamp(d / iso, 0.0, 1.0));
+    t += last;
+  }
+  return false;
+}
+// liquid thickness behind a surface point along dir (m), up to maxLen
+float fluidThickness(vec3 p, vec3 dir, float maxLen) {
+  float dx = uFlGrid.x, len = 0.0; int outN = 0;
+  for (int i = ENGINE_ZERO; i < 10; i++) {
+    float s = (float(i) + 0.5) * dx;
+    if (s > maxLen) break;
+    if (fluidDensity(p + dir * s) > uFlGrid.w * 0.7) { len = s + 0.5 * dx; outN = 0; } else if (++outN >= 2) break;
+  }
+  return min(max(len, 0.5 * dx), maxLen);
+}
+// Conservative step bound toward the particle liquid for shadow / AO rays (the scene's mapShadow() takes the min with
+// its own field, so jets and splashes cast soft shadows). Empty coarse blocks are dilated by one block, so a whole
+// block is a safe step there; near the liquid the density gives a pseudo distance (negative inside).
+float fluidShadowDist(vec3 p) {
+  if (uFlOn < 0.5) return 1e3;
+  float cs = uFlGrid.x * 4.0;
+  vec3 ob = max(uFlBMin - p, p - (uFlBMin + (uFlN - 1.0) * uFlGrid.x));
+  float outside = max(ob.x, max(ob.y, ob.z));
+  if (outside > 0.0) return outside + cs * 0.5;
+  ivec3 c = clamp(ivec3(floor((p - uFlBMin) / cs)), ivec3(0), ivec3(uFlCN) - 1);
+  int ctx = int(uFlGrid.z);
+  float occ = texelFetch(uFlCoarse, ivec2(c.x + (c.z % ctx) * int(uFlCN.x), c.y + (c.z / ctx) * int(uFlCN.y)), 0).r;
+  if (occ < uFlGrid.w) return cs;
+  return (uFlGrid.w - fluidDensity(p)) * uFlGrid.x * 2.0;
+}
+// heightfield pool: the surface b + h above an opaque hit that lies under it
+vec3 fluidHf(vec2 xz) { return texture(uFlHf, (xz - uFlHfRect.xy) / uFlHfRect.zw).rgb; }
+bool fluidPool(vec3 ro, vec3 rd, float tHit, out float t, out vec3 n, out float depth, out float fade, out float foam) {
+  t = tHit; n = vec3(0.0, 1.0, 0.0); depth = 0.0; fade = 0.0; foam = 0.0;
+  if (uFlHfInfo.z < 0.5 || tHit > 1e8) return false;
+  vec3 ph = ro + rd * tHit;
+  vec2 uv = (ph.xz - uFlHfRect.xy) / uFlHfRect.zw;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return false;
+  vec2 size = vec2(textureSize(uFlHf, 0));
+  vec3 hn = texelFetch(uFlHf, ivec2(clamp(uv * size, vec2(0.0), size - 1.0)), 0).rgb;
+  vec3 hl = texture(uFlHf, uv).rgb;
+  // near a terrain step (table edge) the filtered terrain is a ramp: use the nearest column there
+  bool edge = abs(hl.g - hn.g) > 1.5e-3;
+  vec3 h = edge ? hn : hl;
+  if (h.r < uFlHfInfo.y * 0.5 || ph.y > h.g + h.r + 1e-4 || ph.y < h.g - 4e-3) return false;
+  float surf = h.g + h.r;
+  if (rd.y < -1e-3) {
+    t = (surf - ro.y) / rd.y;
+    if (!edge) { vec3 h2 = fluidHf((ro + rd * t).xz); if (abs(h2.g - h.g) < 1.5e-3) { surf = h2.g + h2.r; t = (surf - ro.y) / rd.y; h = h2; } }
+    t = clamp(t, max(tHit - 0.25, 0.0), tHit);
+  }
+  vec3 ps = ro + rd * t;
+  depth = max(h.r, 1e-5);
+  float e = uFlHfInfo.x;
+  vec3 hx0 = fluidHf(ps.xz - vec2(e, 0.0)), hx1 = fluidHf(ps.xz + vec2(e, 0.0)), hz0 = fluidHf(ps.xz - vec2(0.0, e)), hz1 = fluidHf(ps.xz + vec2(0.0, e));
+  vec2 gr = vec2((hx1.r + hx1.g) - (hx0.r + hx0.g), (hz1.r + hz1.g) - (hz0.r + hz0.g)) / (2.0 * e);
+  // terrain steps are not liquid slopes
+  gr *= step(max(abs(hx1.g - hx0.g), abs(hz1.g - hz0.g)), 1.5e-3);
+  n = normalize(vec3(-gr.x, 1.0, -gr.y));
+  fade = smoothstep(uFlHfInfo.y * 0.5, uFlHfInfo.y * 2.5, h.r);
+  foam = clamp(h.b / max(uFlHfInfo.w, 1e-3) - 0.3, 0.0, 1.0);
+  return fade > 0.0;
+}
+// thin film: a wet layer on the scene's surfaces (darkening, gloss, thickness tint), with rivulet streaks along gravity
+void fluidFilmMaterial(vec3 p, vec3 n, inout Mat m) {
+  if (uFlOn < 0.5 || uFlFilmInfo.y < 0.5) return;
+  if (any(lessThan(p, uFlBMin)) || any(greaterThan(p, uFlBMax))) return;
+  vec4 f = fluidAtlas(uFlFilm, p);
+  float wet = clamp(f.a, 0.0, 1.0);
+  if (wet <= 0.002 && f.r <= 0.0) return;
+  // rivulets: fine streaks across the flow direction, strongest on steep faces
+  vec3 across = normalize(cross(n, vec3(0.0, 1.0, 0.0)) + 1e-5);
+  float steep = 1.0 - abs(n.y);
+  float streak = 0.5 + 0.5 * noise3(vec3(dot(p, across) * 420.0, p.y * 9.0, dot(p, n) * 3.0));
+  streak = mix(1.0, smoothstep(0.25, 0.85, streak) * 1.6, steep);
+  float th = f.r * streak;
+  Water w = fluidWater();
+  // round trip through the film: scattering makes it milky, absorption tints it
+  float od = 2.0 * th * 3.0;
+  float milk = 1.0 - exp(-w.scattering * od);
+  vec3 tint = exp(-w.absorption * od * 4.0);
+  wet = max(wet * mix(1.0, 0.55 + 0.45 * streak / 1.6, steep * 0.6), clamp(th / (uFlFilmInfo.x * 0.1), 0.0, 1.0));
+  m.albedo *= mix(vec3(1.0), tint * (1.0 - uFlFilmInfo.z), wet);
+  m.albedo = mix(m.albedo, w.albedo * uFlFilmTint, milk * 0.9);
+  m.roughness = mix(m.roughness, 0.05, wet * uFlFilmInfo.w);
+  m.spec = mix(m.spec, max(m.spec, 0.05), wet);
+  m.metal *= 1.0 - milk * 0.9;
+}
+// atmosphere() body: nearest liquid surface (particle field or pool) before the opaque hit, shaded by engine/water
+vec4 fluidAtmosphere(vec3 ro, vec3 rd, float tHit, Env e) {
+  if (uFlOn < 0.5) return vec4(0.0);
+  float tP = 1e9, tW = 1e9, depth, fade, pfoam; vec3 nW;
+  bool hp = fluidMarch(ro, rd, 0.0, min(tHit, 1e4), tP);
+  bool hw = fluidPool(ro, rd, tHit, tW, nW, depth, fade, pfoam);
+  if (!hp && !hw) return vec4(0.0);
+  Water w = fluidWater();
+  WaterHit h;
+  float a = 1.0;
+  if (hp && (!hw || tP <= tW)) {
+    h.t = tP; h.p = ro + rd * tP; h.n = fluidNormal(h.p);
+    vec4 v = fluidAtlas(uFlVol, h.p);
+    h.foam = v.g;
+    h.thickness = fluidThickness(h.p, waterRefractDir(rd, h.n, w.ior), max(tHit - tP, 1e-3));
+  } else {
+    h.t = tW; h.p = ro + rd * tW; h.n = nW; h.foam = pfoam;
+    vec3 T = waterRefractDir(rd, nW, w.ior);
+    h.thickness = min(depth / max(-T.y, 0.08), max(tHit - tW, depth));
+    a = fade;
+  }
+  vec4 c = waterShade(w, ro, rd, h, e);
+  return vec4(c.rgb * a * c.a, c.a * a);
+}
+`;

@@ -13,7 +13,7 @@ import { createRayLab } from '../../host/index.js';
 import model, { COLLIDER } from './model.js';
 import { VIEWS } from './views.js';
 import { createMachine } from './machine.js';
-import { createFluid, attachFluid, createCoolant, COOLANT_FLUIDS } from '../../fluid/index.js';
+import { createFluid, attachFluid, createCoolant, fluidSupport, COOLANT_FLUIDS } from '../../fluid/index.js';
 
 const Q = new URLSearchParams(location.search);
 const bench = Q.get('bench') === '1';
@@ -36,8 +36,20 @@ if (bench) {
 const machine = createMachine();
 let fluid = null, link = null, coolant = null, simFrames = 0, headVel = [0, 0, 0];
 
+let unsupported = null;
 function init(sr, renderer) {
   const gl = renderer.getContext();
+  const sup = fluidSupport(gl);
+  if (!(solver === 'pbf' ? sup.pbf : sup.mpm)) {
+    // reduced fallback: the dry machine (the scene program renders without liquid while uFlOn is 0)
+    unsupported = `fluid off: this GPU/browser lacks ${sup.backend ? (solver === 'pbf' ? 'EXT_float_blend' : '5 draw buffers') : 'float render targets (EXT_color_buffer_float)'}`;
+    console.warn(unsupported);
+    const ban = document.createElement('div');
+    ban.textContent = unsupported;
+    ban.style.cssText = 'position:fixed;left:12px;bottom:112px;z-index:4;font:11px ui-monospace,monospace;color:#1a1204;background:#ffb547;padding:7px 11px';
+    document.body.appendChild(ban);
+    return;
+  }
   fluid = createFluid(gl, { bounds: machine.bounds, solver, quality: fluidQuality, collider: COLLIDER });
   fluid.setDrains(machine.drains);
   fluid.setColliderUniforms(machine.apply(0).uniforms);
@@ -116,9 +128,15 @@ const lab = createRayLab({
   demos: [],
   onFrame(ctx) {
     const renderer = window.__rayLab.renderer;
-    if (!fluid) init(ctx.sr, renderer);
+    if (!fluid && !unsupported) init(ctx.sr, renderer);
     if (bench) benchTick(renderer.getContext());
     const t = ((ctx.t % machine.duration) + machine.duration) % machine.duration;
+    if (!fluid) {
+      const d = machine.apply(t);
+      ctx.setUniform('mcHead', d.uniforms.mcHead);
+      ctx.setUniform('mcHeadVel', d.uniforms.mcHeadVel);
+      return d;
+    }
     // live: follow the timeline (catching up at most 2 simulation frames per drawn frame); shot: simulate up to t
     const stepped = advance(t, ctx.shot ? Infinity : 2);
     const s = machine.apply(simFrames * FRAME);
@@ -138,6 +156,14 @@ if (!Q.get('shot')) {
   btn('EMULSION', () => window.__coolant.setCoolant('emulsion'));
   btn('STRAIGHT OIL', () => window.__coolant.setCoolant('oil'));
   for (const sv of ['mpm', 'pbf']) btn(`SOLVER ${sv.toUpperCase()}`, () => { const u = new URL(location.href); u.searchParams.set('solver', sv); location.href = u.href; });
+  // program status: active M codes (M03 spindle, M08 flood, M88 through-spindle), spindle speed, live particles budget
+  const status = document.createElement('span');
+  status.style.cssText = 'padding:5px 9px;color:#8391a6;background:rgba(10,15,26,.7);border:1px solid #2a3444';
+  bar.appendChild(status);
+  setInterval(() => {
+    const s = machine.stateAt(simFrames * FRAME);
+    status.textContent = `${s.spindleRpm > 1 ? `M03 S${Math.round(s.spindleRpm)}` : 'M05'} · ${s.flood ? 'M08 FLOOD' : 'M09'} · ${s.tsc ? 'M88 TSC' : 'M89'}`;
+  }, 200);
   document.body.appendChild(bar);
 }
 if (bench) lab.sr.pinScale = 1;
@@ -148,6 +174,7 @@ window.__coolant = {
   setCoolant(name) { if (!coolant) return; coolant.setFluid(name); link.setWater(coolant.fluid.water); link.setFilm(coolant.fluid.film); },
   async renderAt(t, { spp = 4, seed = 0 } = {}) {
     const sr = lab.sr;
+    if (!fluid) throw new Error(unsupported || 'fluid not initialised');
     advance(t);
     const s = machine.apply(simFrames * FRAME);
     sr.setUniform('mcHead', s.uniforms.mcHead);

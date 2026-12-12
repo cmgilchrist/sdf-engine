@@ -40,6 +40,14 @@ for (const solver of ['mpm', 'pbf']) {
     check(`${tag} volume bounded by what was emitted`, vol(s) <= s.emitted * r.info.particleVolume * 1.05, `${(vol(s) * 1e6).toFixed(1)} mL of ${(s.emitted * r.info.particleVolume * 1e6).toFixed(1)} mL`);
   }
 }
+// the high preset's grid / atlas shapes (a few frames only: SwiftShader is slow)
+if (!only || only === 'high') {
+  try {
+    const r = await page.evaluate((o) => window.__fluidTest(o), { solver: 'mpm', collider: 'machine', frames: 6, every: 6, quality: 'high' });
+    console.log(`  mpm/high: grid ${r.info.grid.join('x')} atlas ${r.info.atlas.join('x')} particles ${r.info.particles}, ${r.stepMs.toFixed(0)} ms/frame`);
+    check('mpm/high preset runs', r.glError === 0 && r.stats.nan === 0 && r.stats.alive > 100, `alive ${r.stats.alive} glError 0x${r.glError.toString(16)}`);
+  } catch (e) { check('mpm/high preset runs', false, String(e).slice(0, 1500)); }
+}
 check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | ').slice(0, 1500));
 await browser.close();
 console.log(failed ? `${failed} check(s) failed` : 'all fluid smoke checks passed');

@@ -159,8 +159,9 @@ void fluidFilmMaterial(vec3 p, vec3 n, inout Mat m) {
   // rivulets: fine streaks across the flow direction, strongest on steep faces
   vec3 across = normalize(cross(n, vec3(0.0, 1.0, 0.0)) + 1e-5);
   float steep = 1.0 - abs(n.y);
-  float streak = 0.5 + 0.5 * noise3(vec3(dot(p, across) * 420.0, p.y * 9.0, dot(p, n) * 3.0));
-  streak = mix(1.0, smoothstep(0.25, 0.85, streak) * 1.6, steep);
+  float sa = dot(p, across);
+  float streak = 0.5 + 0.3 * noise3(vec3(sa * 160.0, p.y * 14.0, dot(p, n) * 3.0)) + 0.2 * noise3(vec3(sa * 520.0, p.y * 31.0, 7.0));
+  streak = mix(1.0, smoothstep(0.2, 0.9, streak) * 1.6, steep);
   float th = f.r * streak;
   Water w = fluidWater();
   // round trip through the film: scattering makes it milky, absorption tints it
@@ -188,9 +189,11 @@ vec4 fluidAtmosphere(vec3 ro, vec3 rd, float tHit, Env e) {
     h.t = tP; h.p = ro + rd * tP; h.n = fluidNormal(h.p);
     vec4 v = fluidAtlas(uFlVol, h.p);
     h.foam = v.g;
+    // self occlusion: liquid just outside the surface along the normal (folds, the root of a splash)
+    h.occ = 1.0 - 0.75 * smoothstep(0.1, 0.9, fluidDensity(h.p + h.n * uFlGrid.x * 1.6) / uFlGrid.w * 0.5);
     h.thickness = fluidThickness(h.p, waterRefractDir(rd, h.n, w.ior), max(tHit - tP, 1e-3));
   } else {
-    h.t = tW; h.p = ro + rd * tW; h.n = nW; h.foam = pfoam;
+    h.t = tW; h.p = ro + rd * tW; h.n = nW; h.foam = pfoam; h.occ = 1.0;
     vec3 T = waterRefractDir(rd, nW, w.ior);
     h.thickness = min(depth / max(-T.y, 0.08), max(tHit - tW, depth));
     a = fade;

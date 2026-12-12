@@ -38,7 +38,10 @@ APIs) that copy returned zeros from an `rgba16float` WebGPU canvas and then lost
 be validated, and it cannot be measured before the supervisor's RTX run. The solver chosen as default (MLS-MPM) needs
 only scatter-add, a grid pass and gather, which WebGL2 does natively (additive blending into float targets), with no
 neighbour search; so the compute-shader advantage is small for it, and the copy and the one-frame latency are avoided.
-The simulation is therefore WebGL2-only, in the renderer's context. Feature needs: `EXT_color_buffer_float`, 5 draw
+Second, the particles collide with the scene's own distance field, which scenes provide as GLSL: a compute backend
+needs that field in WGSL too, a convention the engine's WebGPU port has to set first.
+The simulation is therefore WebGL2-only, in the renderer's context. `fluidSupport(gl)` reports what the context offers
+(and whether WebGPU exists); without float render targets the demo falls back to the dry scene with a notice. Feature needs: `EXT_color_buffer_float`, 5 draw
 buffers; `EXT_float_blend` is used when present (32-bit scatter targets, else 16-bit; PBF requires it). When the
 engine's WebGPU renderer lands, the passes map one to one onto compute passes (scatter -> atomics or sorted gather)
 and the handoff disappears; `createFluid`'s API does not expose GL objects except `fluid.textures`.
@@ -70,19 +73,23 @@ one for that step (a stochastic neighbour list). Each solver iteration reads 5x5
 
 ### Comparison (what decided the default)
 
-Same scene, emitters, collision, conversion and rendering; draft preset; SwiftShader (correctness box, not the RTX):
+Same scene, emitters, collision, conversion and rendering; draft preset; tool view at script time 3.2 s; SwiftShader
+(the correctness box: it does not predict the RTX):
 
 | | MLS-MPM | PBF |
 |---|---|---|
 | passes per substep | 3 (scatter, grid, gather) | 2 + 2 per iteration (predict, cell scatter, lambda, delta) |
-| texture reads per particle and substep | 27 grid nodes + 5 SDF | 2 x iterations x (125 cells + neighbours) + SDF |
-| scales with | grid nodes + live particles | live particles x neighbourhood |
-| jets from the nozzles | coherent streams that reach the tool | particles bunch at the nozzle exits and reach the tool late |
-| impact on the part | spreads sideways as a sheet (grid pressure) | bouncy, noisy; pairs that lose a neighbour slot pass through each other |
-| stability at the 60 Hz budget | stable at the CFL clamp | needs more iterations than fit to hold density |
+| texture reads per live particle and substep | 27 grid nodes + 5 SDF evaluations | iterations x 2 x 125 cells + neighbours, + SDF evaluations |
+| cost scales with | grid nodes + live particles | live particles x neighbourhood |
+| jets | coherent streams | coherent streams |
+| impact on the part | spreads sideways into a sheet with tendrils that run off the edges | stays a rounded clump at the impact point, sheds single drops |
+| failure mode | slightly compressible deep volumes | dropped neighbours (4 slots per cell) let particles interpenetrate; needs more iterations than the frame budget allows to hold density |
+| smoke test, ms per simulated frame (16 k budget, SwiftShader, idle box) | 340 - 480 | 370 - 560 |
 
-MLS-MPM is the default: at the same substep count it gives the better picture and needs fewer and cheaper passes. The
-RTX numbers are for the supervisor to take: `SOLVERS=mpm,pbf node engine/fluid/bench.mjs` prints both.
+MLS-MPM is the default: at the same substep count it gives the more liquid-looking picture (sheeting and run-off
+instead of clumps) with fewer passes, and its cost does not grow with crowding. Equal-fps numbers on the RTX are for
+the supervisor to take, the bench prints both: `SOLVERS=mpm,pbf node engine/fluid/bench.mjs`. PBF stays selectable
+(`solver: 'pbf'`, `?solver=pbf`).
 
 ## Collision with the scene SDF
 
@@ -117,11 +124,15 @@ liquid's own scattering / absorption over twice the thickness, fine procedural r
   the iso-surface `rho* = iso` (a metaball-style field). A 1/4-resolution, dilated occupancy atlas lets rays skip empty
   blocks; inside occupied blocks the march steps a fraction of a cell and bisects the crossing.
 - Pool: the heightfield surface above the opaque hit, with terrain steps excluded from the filtered slope.
-- `engine/water` then shades the nearest liquid hit: exact dielectric Fresnel, a reflection ray and a refraction ray
-  marched against the scene SDF (one loop, one extra `map()` call site), Beer-Lambert absorption over the thickness
+- `engine/water` then shades the nearest liquid hit: exact dielectric Fresnel, a reflection ray, a soft sun-shadow ray
+  and a refraction ray marched against the scene SDF (one loop, one extra `map()` call site), Beer-Lambert absorption over the thickness
   behind the surface, in-scattering with the single-scatter albedo (the milky emulsion mode is simply a large
   scattering coefficient), foam from the aeration mask, a GGX sun glint. It returns premultiplied colour and opacity
   through the engine's existing `atmosphere()` hook, so no engine file changed.
+- Shadows cast by the liquid: the scene's optional `mapShadow()` takes the min of its own field and
+  `fluidShadowDist(p)` (a conservative step bound from the occupancy atlas and the density), so jets and splashes
+  shadow the part and the table through the engine's normal soft-shadow and AO rays. The liquid darkens itself where
+  it folds (density just outside the surface along the normal).
 
 `Water` parameters (`engine/water/index.js` `WATER_PRESETS`, `COOLANT_FLUIDS[..].water`):
 
@@ -155,7 +166,8 @@ liquid's own scattering / absorption over twice the thickness, fine procedural r
 | ultra | 5 mm | 129 x 97 x 97 | 65 k | 8 | 2 mm | 3 |
 
 Render side (GLSL defines, per engine quality): `FLUID_STEPS` (48 draft / 96), `WATER_STEPS` (20 / 40 / 80 scene-ray
-steps), `WATER_REFRACT` (draft: straight-through transparency instead of a refraction ray), `WATER_MAX_DIST`.
+steps), `WATER_REFRACT` (draft: straight-through transparency instead of a refraction ray), `WATER_SHADOW` (draft: off),
+`WATER_MAX_DIST`.
 The engine's own draft / high / ultra presets and adaptive resolution apply unchanged. To fit 16.6 ms on the RTX after
 measuring: lower `substeps` or the particle budget first (simulation), then `WATER_STEPS`, then the grid cell.
 
@@ -182,6 +194,7 @@ cd engine && npm start                         # http://localhost:5178/examples/
 node fluid/bench.mjs                           # RTX: JSON line per preset, whole-frame GPU ms mean / p95 at 1920x1080
 node fluid/render.mjs                          # stills + mp4 into $OUT (GPU=1 on the RTX; SwiftShader otherwise)
 node fluid/test/coolant.test.mjs && node examples/coolant/machine.test.mjs && node fluid/fluid.test.mjs
+node fluid/test/parity.mjs <main engine dir>   # existing scenes build byte-identical programs (zero cost when unused)
 ```
 
 ## Limits
@@ -192,7 +205,8 @@ node fluid/test/coolant.test.mjs && node examples/coolant/machine.test.mjs && no
   need a rebake per frame). Liquid on top of moving parts is film, not pool.
 - Film resolution is the grid cell; finer rivulets are a shading pattern, not simulated.
 - No surface tension, no air phase; foam is a shading mask from spray density and speed.
-- The liquid does not cast shadows and is not seen in the opaque scene's own reflections or in ultra's bounces.
+- The particle liquid casts shadows; pools and film do not. The liquid is not seen in the opaque scene's own
+  reflections or in ultra's bounce rays, and reflections seen in the liquid show the scene without the liquid.
 - Refraction uses a slab approximation for the exit interface.
 - Volume is conserved approximately (deposits are exact; film run-off and splash births are rate matched).
 - The workpiece does not change shape (no material removal).

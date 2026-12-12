@@ -1,0 +1,108 @@
+{
+  "sets": [
+    {
+      "slug": "cast_iron",
+      "id": "metal_plate_02",
+      "name": "Metal Plate 02",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "url": "https://polyhaven.com/a/metal_plate_02",
+      "license": "CC0-1.0",
+      "sizeMeters": 2.0,
+      "maps": [
+        "color",
+        "normal",
+        "arm",
+        "height"
+      ]
+    },
+    {
+      "slug": "painted_metal",
+      "id": "blue_metal_plate",
+      "name": "Blue Metal Plate",
+      "authors": [
+        "Rob Tuytel"
+      ],
+      "url": "https://polyhaven.com/a/blue_metal_plate",
+      "license": "CC0-1.0",
+      "sizeMeters": 2.5,
+      "maps": [
+        "color",
+        "normal",
+        "arm",
+        "height"
+      ]
+    },
+    {
+      "slug": "corrugated_steel",
+      "id": "corrugated_iron_02",
+      "name": "Corrugated Iron 02",
+      "authors": [
+        "Jenelle van Heerden",
+        "Sergej Majboroda"
+      ],
+      "url": "https://polyhaven.com/a/corrugated_iron_02",
+      "license": "CC0-1.0",
+      "sizeMeters": 2.7,
+      "maps": [
+        "color",
+        "normal",
+        "arm",
+        "height"
+      ]
+    },
+    {
+      "slug": "concrete",
+      "id": "concrete_floor_worn_001",
+      "name": "Concrete Floor Worn 001",
+      "authors": [
+        "Dimitrios Savva",
+        "Rico Cilliers"
+      ],
+      "url": "https://polyhaven.com/a/concrete_floor_worn_001",
+      "license": "CC0-1.0",
+      "sizeMeters": 3.0,
+      "maps": [
+        "color",
+        "normal",
+        "arm",
+        "height"
+      ]
+    },
+    {
+      "slug": "sand",
+      "id": "dense_sand",
+      "name": "Dense Sand",
+      "authors": [
+        "Dimitrios Savva"
+      ],
+      "url": "https://polyhaven.com/a/dense_sand",
+      "license": "CC0-1.0",
+      "sizeMeters": 1.8,
+      "maps": [
+        "color",
+        "normal",
+        "arm",
+        "height"
+      ]
+    },
+    {
+      "slug": "rubber",
+      "id": "rubber_tiles",
+      "name": "Rubber Tiles",
+      "authors": [
+        "Amal Kumar"
+      ],
+      "url": "https://polyhaven.com/a/rubber_tiles",
+      "license": "CC0-1.0",
+      "sizeMeters": 2.0,
+      "maps": [
+        "color",
+        "normal",
+        "arm",
+        "height"
+      ]
+    }
+  ]
+}

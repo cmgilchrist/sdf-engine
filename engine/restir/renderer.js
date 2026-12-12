@@ -360,7 +360,7 @@ export function createRestirRenderer(target, model, opts = {}) {
     if (prevCam.valid && b0[6] * b1[6] + b0[7] * b1[7] + b0[8] * b1[8] < 0.9) needReset = true;
     if (!prevCam.valid) needReset = true;
     const reset = needReset;
-    if (reset) { histValid = false; taaValid = false; accN = 0; finalRes = null; }
+    if (reset) { histValid = false; taaValid = false; accN = 0; finalRes = null; colorHist = null; }
     // jitter: Halton (2, 3); a 16-frame cycle under TAA, a long sequence when frames are averaged
     const jit = cfg.acc ? [halton(accN + 1, 2) - 0.5, halton(accN + 1, 3) - 0.5]
       : cfg.taa ? [halton((taaIdx % 16) + 1, 2) - 0.5, halton((taaIdx % 16) + 1, 3) - 0.5] : [0, 0];

@@ -54,9 +54,13 @@ try {
       const b = await page.evaluate(() => {
         const info = window.__labInfo || {};
         const bench = window.__bench;
-        return { ...bench, count: info.count, sort: info.sort };
+        const c = window.__splat.check();
+        const check = c && { ok: c.ok, indexMismatch: c.indexMismatch, visibleFrac: c.visibleFrac, meanRadiusPx: c.meanRadiusPx, coverage: c.coverage };
+        return { ...bench, count: info.count, sort: info.sort, check };
       });
       row.count = b.count;
+      // The page's self-check (composite.js selfCheck): a time for a frame that drew nothing is no time.
+      row.check = b.check;
       row.runs.push({ gpuMsMean: b.gpuMsMean, gpuMsP95: b.gpuMsP95, fps: b.fps });
       await page.close();
     }

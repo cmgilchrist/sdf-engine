@@ -6,6 +6,8 @@
 //   3. discards fragments behind the SDF hit,
 //   4. accumulates premultiplied colour front-to-back,
 //   5. composites over the SDF colour and tonemaps with the engine's display curve.
+// The sorted order is an integer instanced attribute (no float texel carries an index). selfCheck()
+// reads back what the vertex stage computed for a sample of splats and compares it with the CPU.
 // A scene that never constructs a compositor pays nothing.
 
 import { createGpuTimers } from '../render/gpu.js';
@@ -13,7 +15,9 @@ import { SPLAT_VERT, SPLAT_FRAG, COMBINE_VERT, COMBINE_FRAG } from './splat.glsl
 import { packData, packSh, TEX_W } from './pack.js';
 import { createSorter } from './sort.js';
 import { splatPreset } from './presets.js';
-import { makeTransform } from './transform.js';
+import { makeTransform, transformPoint } from './transform.js';
+import { projectSplat } from './project.js';
+import { quat } from '../scene/quat.js';
 import { createGpuSorter } from './gpu-sort.js';
 
 function dataTexture(THREE, packed) {
@@ -105,7 +109,8 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
   const blank = dummyTex(THREE);
   let dataTex = blank;
   let shTex = blank;
-  let orderTex = blank;
+  let orderAttr = null;
+  let orderList = new Uint32Array(0);
   let gpuOrderTex = null;
   let orderSource = 'cpu';
   let drawn = 0;
@@ -136,7 +141,7 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
 
   const splatU = {
     uData: { value: blank }, uOrder: { value: blank }, uSh: { value: blank },
-    uCount: { value: 0 }, uTexW: { value: TEX_W }, uShDegree: { value: 0 }, uShTexels: { value: 0 },
+    uCount: { value: 0 }, uOrderTex: { value: 0 }, uProbeW: { value: 1 }, uTexW: { value: TEX_W }, uShDegree: { value: 0 }, uShTexels: { value: 0 },
     uCamPos: { value: new THREE.Vector3() }, uCamRot: { value: new THREE.Matrix3() },
     uTanHalfFov: { value: 0.5 }, uAspect: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) },
     uScale: { value: new THREE.Vector3(1, 1, 1) }, uRot: { value: new THREE.Vector4(0, 0, 0, 1) },
@@ -167,6 +172,14 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
     blendEquationAlpha: THREE.AddEquation,
     premultipliedAlpha: false,
   });
+  const probeMat = new THREE.RawShaderMaterial({
+    ...matBase,
+    vertexShader: SPLAT_VERT,
+    fragmentShader: SPLAT_FRAG,
+    uniforms: splatU,
+    defines: { PROBE: 1 },
+    blending: THREE.NoBlending,
+  });
   const combineMat = new THREE.RawShaderMaterial({
     ...matBase,
     vertexShader: COMBINE_VERT,
@@ -182,6 +195,14 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
   const instGeo = new THREE.InstancedBufferGeometry();
   instGeo.setAttribute('position', new THREE.BufferAttribute(quad, 3));
   instGeo.instanceCount = 0;
+  const probeGeo = new THREE.InstancedBufferGeometry();
+  probeGeo.setAttribute('position', instGeo.getAttribute('position'));
+  probeGeo.instanceCount = 0;
+  const probeMesh = new THREE.Mesh(probeGeo, probeMat);
+  probeMesh.frustumCulled = false;
+  const probeScene = new THREE.Scene();
+  probeScene.add(probeMesh);
+  let probeRT = null;
   const splatMesh = new THREE.Mesh(instGeo, splatMat);
   splatMesh.frustumCulled = false;
   const splatScene = new THREE.Scene();
@@ -250,13 +271,24 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
   }
   applyPresetNumbers();
 
+  // One Uint32 per instance, sized for the whole cloud once; a sort rewrites the first n entries.
+  function ensureOrderAttr(cap) {
+    if (orderAttr && orderAttr.array.length === cap) return;
+    if (orderAttr) instGeo.dispose();
+    orderAttr = new THREE.InstancedBufferAttribute(new Uint32Array(cap), 1);
+    orderAttr.setUsage(THREE.DynamicDrawUsage);
+    instGeo.setAttribute('splatIndex', orderAttr);
+  }
+
   function uploadOrder(order, count) {
-    const n = count | 0;
-    const h = Math.max(1, Math.ceil(Math.max(n, 1) / TEX_W));
-    const data = new Float32Array(TEX_W * h * 4);
-    for (let i = 0; i < n; i++) data[i * 4] = order[i];
-    if (orderTex && orderTex !== blank) orderTex.dispose();
-    orderTex = dataTexture(THREE, { data, width: TEX_W, height: h });
+    const n = Math.min(count | 0, orderAttr ? orderAttr.array.length : 0);
+    if (n > 0) {
+      orderAttr.array.set(n === order.length ? order : order.subarray(0, n));
+      orderAttr.clearUpdateRanges();
+      orderAttr.addUpdateRange(0, n);
+      orderAttr.needsUpdate = true;
+    }
+    orderList = order;
     orderSource = 'cpu';
     drawn = n;
     haveOrder = true;
@@ -341,6 +373,7 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
 
   function setCloud(next) {
     cloud = next;
+    ensureOrderAttr(Math.max(1, next.count | 0));
     if (dataTex !== blank) dataTex.dispose();
     const packed = packData(next);
     dataTex = dataTexture(THREE, packed);
@@ -421,7 +454,9 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
     timers.begin('splat');
     try {
       ensureOrder(cam);
-      splatU.uOrder.value = orderSource === 'gpu' && gpuOrderTex ? gpuOrderTex : orderTex;
+      const fromTex = orderSource === 'gpu' && !!gpuOrderTex;
+      splatU.uOrder.value = fromTex ? gpuOrderTex : blank;
+      splatU.uOrderTex.value = fromTex ? 1 : 0;
       splatU.uCount.value = drawn;
       splatU.uCamPos.value.set(cam.pos[0], cam.pos[1], cam.pos[2]);
       const r = cam.right, u = cam.up, b = cam.back;
@@ -460,6 +495,114 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
     return true;
   }
 
+  // Numeric check of the GPU path, for a machine nobody is looking at. Call it right after composite().
+  // A sample of the sorted order is drawn with the splat vertex shader into a float target, one pixel
+  // per splat: (index, clamped radius in px or 0 when culled, x+y+z of the stored position, opacity).
+  // The same sample goes through projectSplat on the CPU. coverage / meanAlpha come from the splat
+  // accumulation target of the last composite.
+  function selfCheck(camera, { samples = 4096 } = {}) {
+    const out = { ok: false, count: cloud ? cloud.count | 0 : 0, drawn, sort: sortMode, floatBlend: stats.floatBlend };
+    if (!cloud || !splatRT || orderSource !== 'cpu' || drawn < 1) return { ...out, reason: 'no cpu-sorted frame to check' };
+    const cam = cameraState(camera);
+    const side = Math.max(1, Math.min(128, Math.floor(Math.sqrt(Math.min(samples, drawn)))));
+    const m = side * side;
+    const pick = new Uint32Array(m);
+    for (let k = 0; k < m; k++) pick[k] = orderList[Math.min(drawn - 1, Math.floor(((k + 0.5) * drawn) / m))];
+    if (!probeRT || probeRT.width !== side) {
+      probeRT?.dispose();
+      probeRT = makeRT(side, side, THREE.FloatType);
+      if (!probeRT) return { ...out, reason: 'no float target for the probe' };
+    }
+    probeGeo.dispose();
+    probeGeo.setAttribute('splatIndex', new THREE.InstancedBufferAttribute(pick, 1));
+    probeGeo.instanceCount = m;
+    const w = splatRT.width, h = splatRT.height;
+    const prev = { count: splatU.uCount.value, tex: splatU.uOrderTex.value };
+    splatU.uCount.value = m;
+    splatU.uOrderTex.value = 0;
+    splatU.uProbeW.value = side;
+    const ac = renderer.autoClear;
+    renderer.getClearColor(clearColor);
+    const clearAlpha = renderer.getClearAlpha();
+    renderer.autoClear = false;
+    const got = new Float32Array(m * 4);
+    let acc = null;
+    try {
+      renderer.setRenderTarget(probeRT);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear(true, false, false);
+      renderer.render(probeScene, dummyCam);
+      gl.readPixels(0, 0, side, side, gl.RGBA, gl.FLOAT, got);
+      renderer.setRenderTarget(splatRT);
+      if (splatType === THREE.UnsignedByteType) {
+        const b = new Uint8Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b);
+        acc = { a: b, scale: 1 / 255 };
+      } else {
+        const f = new Float32Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, f);
+        acc = { a: f, scale: 1 };
+      }
+    } finally {
+      renderer.setRenderTarget(null);
+      renderer.setClearColor(clearColor, clearAlpha);
+      renderer.autoClear = ac;
+      splatU.uCount.value = prev.count;
+      splatU.uOrderTex.value = prev.tex;
+    }
+    let covered = 0, alphaSum = 0;
+    for (let i = 3; i < acc.a.length; i += 4) {
+      const a = Math.min(1, acc.a[i] * acc.scale);
+      alphaSum += a;
+      if (a > 0.5) covered++;
+    }
+    const { pos, scale, rot, opacity } = cloud;
+    const us = transform.scale;
+    const sigma = splatU.uSigma.value, maxRadius = splatU.uMaxRadius.value, lowPass = splatU.uLowPass.value;
+    let indexMismatch = 0, posMaxErr = 0, gpuVis = 0, cpuVis = 0, gpuRad = 0, cpuRad = 0, visMismatch = 0, radMaxErr = 0;
+    for (let k = 0; k < m; k++) {
+      const i = pick[k];
+      if (got[k * 4] !== i) indexMismatch++;
+      const sum = Math.fround(Math.fround(pos[i * 3] + pos[i * 3 + 1]) + pos[i * 3 + 2]);
+      posMaxErr = Math.max(posMaxErr, Math.abs(got[k * 4 + 2] - sum));
+      let radius = 0;
+      if (opacity[i] >= 1 / 255) {
+        const r = projectSplat({
+          pos: transformPoint(transform, [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]),
+          scale: [Math.max(Math.abs(scale[i * 3]), 1e-6), Math.max(Math.abs(scale[i * 3 + 1]), 1e-6), Math.max(Math.abs(scale[i * 3 + 2]), 1e-6)],
+          rot: quat.normalize(quat.multiply(transform.rotation, quat.normalize([rot[i * 4], rot[i * 4 + 1], rot[i * 4 + 2], rot[i * 4 + 3]]))),
+          camPos: cam.pos, camRight: cam.right, camUp: cam.up, camBack: cam.back,
+          tanHalfFov: cam.tan, aspect: cam.aspect, res: [w, h], sigma, lowPass, userScale: us,
+        });
+        if (r.ok && r.radius >= 0.2) radius = Math.min(r.radius, maxRadius);
+      }
+      const g = got[k * 4 + 1];
+      if (radius > 0) { cpuVis++; cpuRad += radius; }
+      if (g > 0) { gpuVis++; gpuRad += g; }
+      if ((radius > 0) !== (g > 0)) visMismatch++;
+      else if (radius > 0) radMaxErr = Math.max(radMaxErr, Math.abs(g - radius) / radius);
+    }
+    const frac = drawn / Math.max(1, out.count);
+    const res = {
+      ...out,
+      samples: m,
+      indexMismatch,
+      posMaxErr,
+      visibleFrac: (gpuVis / m) * frac,
+      visibleFracCpu: (cpuVis / m) * frac,
+      meanRadiusPx: gpuVis ? gpuRad / gpuVis : 0,
+      meanRadiusPxCpu: cpuVis ? cpuRad / cpuVis : 0,
+      radiusMaxRelErr: radMaxErr,
+      visMismatch,
+      coverage: covered / (w * h),
+      meanAlpha: alphaSum / (w * h),
+    };
+    // Float32 against double maths: a radius agrees to ~1e-4. Half-precision texels miss by 1e-3 and more.
+    res.ok = indexMismatch === 0 && posMaxErr < 1e-5 && visMismatch <= m * 0.005 && radMaxErr < 0.01;
+    stats.check = res;
+    return res;
+  }
+
   function poll() { timers.poll(); }
 
   function resize() { /* the target follows depthExport().fullW/fullH */ }
@@ -470,9 +613,11 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
     gpuSort.dispose();
     if (dataTex !== blank) dataTex.dispose();
     if (shTex !== blank) shTex.dispose();
-    if (orderTex !== blank) orderTex.dispose();
     blank.dispose();
     splatRT?.dispose();
+    probeRT?.dispose();
+    probeGeo.dispose();
+    probeMat.dispose();
     splatMat.dispose();
     combineMat.dispose();
     instGeo.dispose();
@@ -480,7 +625,7 @@ export function createSplatCompositor(THREE, renderer, opts = {}) {
   }
 
   return {
-    setCloud, setTransform, setPreset, setSort, composite, sortSync, resize, dispose, poll,
+    setCloud, setTransform, setPreset, setSort, composite, sortSync, selfCheck, resize, dispose, poll,
     get needsRedraw() { return needsRedraw; },
     get stats() { return stats; },
     get gpuMs() { return lastGpuMs; },

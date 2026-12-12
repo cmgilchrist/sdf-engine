@@ -314,11 +314,14 @@ export function decimate(cloud, { crop = null, stride = 0, voxel = 0, max = 0 } 
   return gather(cloud, list);
 }
 
-// Even stride so a file larger than the preset still covers the capture. Deterministic.
+// Even fractional stride so a file larger than the preset still covers the capture and keeps exactly
+// max splats (an integer stride halves a file that is 3% over). Deterministic.
 export function fitCount(cloud, max) {
   if (!max || cloud.count <= max) return cloud;
-  const stride = Math.ceil(cloud.count / max);
-  return decimate(cloud, { stride });
+  const m = Math.max(1, max | 0);
+  const idx = new Array(m);
+  for (let k = 0; k < m; k++) idx[k] = Math.floor((k * cloud.count) / m);
+  return gather(cloud, idx);
 }
 
 // Silence an unused import warning if a bundler checks SH_C0 — it is part of the documented format.

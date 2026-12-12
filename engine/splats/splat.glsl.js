@@ -3,18 +3,29 @@
 // distance come from the raymarch (depthExport). Fragments behind that hit are discarded, then the
 // surviving splats are accumulated front-to-back and composited over the SDF colour.
 // The covariance math matches engine/splats/project.js.
+//
+// Precision: GLSL ES gives sampler2D a default precision of lowp, and `precision highp float` does not
+// change it. A GPU that honours relaxed precision (seen on an RTX through ANGLE Vulkan) then returns
+// float texels at 16 bits, which rounds a splat index above 2048 to a neighbour. Every shader here
+// declares `precision highp sampler2D`, and the sort order is an integer vertex attribute, so an index
+// never passes through a float texel on the default path.
 
 import { TONEMAP_GLSL } from '../materials/tonemap.glsl.js';
 
 export const SPLAT_VERT = /* glsl */ `precision highp float;
 precision highp int;
+precision highp sampler2D;
 
 in vec3 position;
+// Sorted splat index, one per instance (integer attribute). uOrderTex = 1 reads the GPU sort's
+// texture instead.
+in uint splatIndex;
 
 uniform sampler2D uData;
 uniform sampler2D uOrder;
 uniform sampler2D uSh;
 uniform int uCount;
+uniform int uOrderTex;
 uniform int uTexW;
 uniform int uShDegree;
 uniform int uShTexels;
@@ -29,6 +40,19 @@ uniform vec3 uTrans;
 uniform float uSigma;
 uniform float uMaxRadius;
 uniform float uLowPass;
+#ifdef PROBE
+// Self-check: instance k writes what this stage computed into pixel k of a small float target.
+uniform int uProbeW;
+flat out vec4 vProbe;
+vec4 probeCell() {
+  int k = gl_InstanceID;
+  vec2 c = vec2(float(k - (k / uProbeW) * uProbeW), float(k / uProbeW)) + 0.5 + position.xy * 0.5;
+  return vec4(c / float(uProbeW) * 2.0 - 1.0, 0.0, 1.0);
+}
+#define CULL { gl_Position = probeCell(); return; }
+#else
+#define CULL { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+#endif
 
 flat out vec3 vConic;
 flat out vec3 vColor;
@@ -88,9 +112,11 @@ vec3 shade(int idx, vec3 base, vec3 dir) {
 void main() {
   int inst = gl_InstanceID;
   if (inst >= uCount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  int ord = inst;
-  int ox = ord - (ord / uTexW) * uTexW;
-  int idx = int(texelFetch(uOrder, ivec2(ox, ord / uTexW), 0).r + 0.5);
+  int idx = int(splatIndex);
+  if (uOrderTex == 1) {
+    int ox = inst - (inst / uTexW) * uTexW;
+    idx = int(texelFetch(uOrder, ivec2(ox, inst / uTexW), 0).r + 0.5);
+  }
   int base = idx * 4;
   vec4 p0 = fetchData(base);
   vec4 p1 = fetchData(base + 1);
@@ -100,6 +126,9 @@ void main() {
   vec3 scl = max(abs(p1.xyz), vec3(1e-6));
   vec4 q = quatMul(uRot, normalize(p2));
   float opacity = p0.w;
+#ifdef PROBE
+  vProbe = vec4(float(idx), 0.0, p0.x + p0.y + p0.z, opacity);
+#endif
   vec3 rel = pos - uCamPos;
   vec3 right = uCamRot[0];
   vec3 up = uCamRot[1];
@@ -107,7 +136,7 @@ void main() {
   float x = dot(rel, right);
   float y = dot(rel, up);
   float z = -dot(rel, back);
-  if (z < 0.05 || opacity < 1.0 / 255.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  if (z < 0.05 || opacity < 1.0 / 255.0) CULL
   vec3 ax = quatRotate(q, vec3(scl.x, 0.0, 0.0)) * uScale;
   vec3 ay = quatRotate(q, vec3(0.0, scl.y, 0.0)) * uScale;
   vec3 az = quatRotate(q, vec3(0.0, 0.0, scl.z)) * uScale;
@@ -136,12 +165,12 @@ void main() {
   float b = r0c1 * j11 + r0c2 * j12;
   float c = r1c1 * j11 + r1c2 * j12 + uLowPass;
   float det = a * c - b * b;
-  if (det <= 1e-6) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  if (det <= 1e-6) CULL
   float invDet = 1.0 / det;
   float mid = 0.5 * (a + c);
   float lambda = mid + sqrt(max(0.0, mid * mid - det));
   float radius = uSigma * sqrt(max(lambda, 0.0));
-  if (radius < 0.2) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  if (radius < 0.2) CULL
   radius = min(radius, uMaxRadius);
   float px = (x * invZ / (uAspect * uTanHalfFov) * 0.5 + 0.5) * uRes.x;
   float py = (y * invZ / uTanHalfFov * 0.5 + 0.5) * uRes.y;
@@ -152,11 +181,16 @@ void main() {
   vOpacity = opacity;
   vZ = z;
   vColor = shade(idx, p3.rgb, normalize(rel));
+#ifdef PROBE
+  vProbe.y = radius;
+  gl_Position = probeCell();
+#endif
 }
 `;
 
 export const SPLAT_FRAG = /* glsl */ `precision highp float;
 precision highp int;
+precision highp sampler2D;
 
 uniform sampler2D uDepth;
 uniform vec3 uCamPos;
@@ -175,8 +209,15 @@ flat in float vOpacity;
 flat in float vZ;
 in vec2 vPix;
 out vec4 fragColor;
+#ifdef PROBE
+flat in vec4 vProbe;
+#endif
 
 void main() {
+#ifdef PROBE
+  fragColor = vProbe;
+  return;
+#endif
   float power = -0.5 * (vConic.x * vPix.x * vPix.x + 2.0 * vConic.y * vPix.x * vPix.y + vConic.z * vPix.y * vPix.y);
   if (power > 0.0) discard;
   float alpha = vOpacity * exp(power);
@@ -200,6 +241,7 @@ void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
 
 export const COMBINE_FRAG = /* glsl */ `precision highp float;
 precision highp int;
+precision highp sampler2D;
 uniform sampler2D uSplat;
 uniform sampler2D uSdf;
 uniform vec2 uFull;

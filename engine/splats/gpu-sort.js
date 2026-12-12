@@ -15,6 +15,7 @@ void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
 
 const KEY_FRAG = /* glsl */ `precision highp float;
 precision highp int;
+precision highp sampler2D;
 uniform sampler2D uData;
 uniform int uCount;
 uniform int uN;
@@ -50,6 +51,7 @@ void main() {
 
 const STEP_FRAG = /* glsl */ `precision highp float;
 precision highp int;
+precision highp sampler2D;
 uniform sampler2D uSrc;
 uniform int uN;
 uniform int uTexW;

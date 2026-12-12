@@ -20,7 +20,13 @@ const clean = P.get('clean') === '1' || bench || !!shotName;
 const splatsOn = P.get('splats') !== '0';
 const qRaw = (P.get('quality') || P.get('q') || 'high').toLowerCase();
 const quality = qRaw === 'low' ? 'draft' : (qRaw === 'draft' || qRaw === 'ultra' || qRaw === 'high') ? qRaw : 'high';
-const viewName = P.get('view') || (bench ? 'orbit' : (shotName || 'room'));
+// cam=px,py,pz,tx,ty,tz[,fov] adds a 'custom' view (a capture rarely wants the room's cameras).
+const camParam = (P.get('cam') || '').split(',').map(Number);
+if (camParam.length >= 6 && camParam.every(Number.isFinite)) {
+  VIEWS.custom = { pos: camParam.slice(0, 3), target: camParam.slice(3, 6), fov: camParam[6] || 42 };
+  VIEWS.customOrbit = { ...VIEWS.custom, orbit: 12 };
+}
+const viewName = P.get('view') || (bench ? 'orbit' : (shotName && VIEWS[shotName] ? shotName : (VIEWS.custom ? 'custom' : 'room')));
 const bobAmp = num('bob', 0.035);
 
 const preset = splatPreset(quality, {
@@ -141,7 +147,7 @@ function publish() {
     view: viewName, t: time, quality, preset: preset.name,
     count: cloud?.count ?? 0, drawn: st.drawn, sort: st.sortMode, sortMs: st.sortMs,
     floatBlend: st.floatBlend, shDegree: st.shDegree,
-    splats: splatsOn, label: cloud?.label || '', probe: probe(),
+    splats: splatsOn, label: cloud?.label || '', probe: probe(), check: window.__splatCheck || null,
   };
   window.__labReady = seen || !splatsOn;
 }
@@ -195,6 +201,8 @@ async function shot(opt = {}) {
     if (splatsOn) {
       const exp = sr.depthExport();
       comp.composite(exp, camera, { exposure: exp?.exposure, vignette: 0.22, grainSeed: seed });
+      // Numbers a headless run can assert on: see selfCheck in splats/composite.js.
+      if (opt.check !== false) window.__splatCheck = comp.selfCheck(camera);
     }
     seen = true;
     publish();
@@ -204,7 +212,7 @@ async function shot(opt = {}) {
   }
 }
 
-window.__splat = { shot, readback, compositor: comp, get cloud() { return cloud; }, get preset() { return preset; } };
+window.__splat = { shot, readback, check: () => (window.__splatCheck = comp.selfCheck(camera)), compositor: comp, get cloud() { return cloud; }, get preset() { return preset; } };
 window.__bench = { frames: 0, gpuMsMean: 0, gpuMsP95: 0, fps: 0 };
 
 const hud = document.getElementById('hud');
@@ -338,7 +346,7 @@ async function boot() {
     catch (e) { console.error(e); window.__splatError = String(e && e.message || e); }
   }
   if (shotName) {
-    try { await shot({ view: shotName, t: time, spp: num('spp', 1), moving: P.get('moving') === '1' }); }
+    try { await shot({ view: VIEWS[shotName] ? shotName : viewName, t: time, spp: num('spp', 1), moving: P.get('moving') === '1' }); }
     catch (e) { console.error(e); window.__splatError = String(e && e.stack || e); window.__labReady = true; }
   } else {
     requestAnimationFrame(frame);

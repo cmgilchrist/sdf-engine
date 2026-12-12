@@ -6,7 +6,7 @@ directional lights, one or two shadow rays per pixel, at interactive rates. The 
 (Schied et al. 2017) on demodulated illumination, and feeds the engine's own TAA resolve and display passes.
 Everything stays sphere traced: primary rays and shadow rays march the scene model's `map()`; nothing is triangulated.
 
-![Many lights, hall view](../engine/examples/manylights/shots/hall-restir.png)
+![Many lights, hall view](../engine/examples/manylights/shots/hall-restir.jpg)
 
 Demo: `engine/examples/manylights/preview.html`; the scene and its light layout are described in the header comment
 of `engine/examples/manylights/manylights.model.js`. `M` or the LIGHTING buttons switch between ReSTIR, plain light

@@ -85,6 +85,7 @@ export function detectSceneFeatures(glsl) {
     hasMapShadow: /\bfloat\s+mapShadow\s*\(\s*vec3/.test(s),
     hasMapShadowOn: /\bbool\s+mapShadowOn\s*\(\s*\)/.test(s),
     hasSceneRay: /\bvoid\s+sceneRay\s*\(/.test(s),
+    hasShadowEnd: /\bfloat\s+sceneShadowEnd\s*\(\s*float/.test(s),
   };
 }
 
@@ -98,9 +99,24 @@ const ENGINE_NOISE = ENGINE_NOISE_GLSL;
 const ENGINE_STRUCTS = cat(MATERIAL_STRUCTS_GLSL, ENGINE_GLOBALS_GLSL);
 // pipeline: header -> environment -> primary march -> AO taps -> shadows -> shading helpers -> BRDF -> hit state ->
 // material / fog -> AO ray -> hybrid (draft/high) | path tracer (ultra) -> main
-const ENGINE_PIPELINE = cat(PIPELINE_HEADER_GLSL, ENVIRONMENT_GLSL, MARCH_GLSL, AO_TAPS_GLSL, SHADOW_GLSL, SHADING_HELPERS_GLSL,
+const enginePipeline = (hybrid) => cat(PIPELINE_HEADER_GLSL, ENVIRONMENT_GLSL, MARCH_GLSL, AO_TAPS_GLSL, SHADOW_GLSL, SHADING_HELPERS_GLSL,
   BRDF_GLSL, HIT_STATE_GLSL, MATERIAL_GLSL, AO_RAY_GLSL,
-  "\n#if ENGINE_QUALITY != 2\n", HYBRID_GLSL, "\n#else\n", PATHTRACE_GLSL, "\n#endif\n", MAIN_GLSL);
+  "\n#if ENGINE_QUALITY != 2\n", hybrid, "\n#else\n", PATHTRACE_GLSL, "\n#endif\n", MAIN_GLSL);
+const ENGINE_PIPELINE = enginePipeline(HYBRID_GLSL);
+// Optional model hook `float sceneShadowEnd(float ang)` (draft / high; the path tracer does not use it): called once per
+// shadow ray, after sceneRay(). It returns a t along that ray past which every sample would give the soft-shadow
+// estimator a clearance angle >= ang (1e20: unknown). The engine passes the angle below which a sample can still change
+// the ray's visibility (two-sided penumbra: the disc's angular radius w + c; one-sided: 1 / k) and ends the ray once its
+// next sample lies past that t: the samples left out could not have lowered min(angle) under the clamp, so the visibility
+// is the one the full walk to the scene box returns. Models without the hook get the program text unchanged (the hook's
+// three statements are spliced in here, not #ifdef'd in the shader source).
+const splice = (src, from, to) => { if (!src.includes(from)) throw new Error("sceneShadowEnd: anchor not found"); return src.replace(from, to); };
+const HYBRID_SHADOW_END_GLSL = [
+  ["  bool rayNew = true, proxyOn = true;\n", "  bool rayNew = true, proxyOn = true;\n  float shEnd = 1e20;\n"],
+  ["      rayNew = false;\n", "      if (rayNew && rayKind == 2) shEnd = sceneShadowEnd(sh.w > 0.0 ? sh.w + sh.c : 1.0 / sh.k);\n      rayNew = false;\n"],
+  ["        float vis = engineShadowStep(sh, h.x);\n", "        float vis = engineShadowStep(sh, h.x);\n        if (vis < 0.0 && sh.t > shEnd) vis = engineShadowVis(sh);\n"],
+].reduce((src, [from, to]) => splice(src, from, to), HYBRID_GLSL);
+const ENGINE_PIPELINE_SHADOW_END = enginePipeline(HYBRID_SHADOW_END_GLSL);
 
 export const SCENE_TAA_FRAGMENT = TAA_FRAGMENT;
 export const SCENE_DISPLAY_FRAGMENT = cat(DISPLAY_HEAD_GLSL, TONEMAP_GLSL, DISPLAY_MAIN_GLSL);
@@ -202,7 +218,7 @@ export function buildSceneFragmentShader(sceneModel, { defines = {} } = {}) {
     "// ================================================================ model GLSL",
     sceneModel.glsl,
     materialStub,
-    ENGINE_PIPELINE,
+    features.hasShadowEnd ? ENGINE_PIPELINE_SHADOW_END : ENGINE_PIPELINE,
   ].join("\n");
   return { source, features, paramUniforms };
 }

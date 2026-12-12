@@ -34,10 +34,10 @@ const ident = (s) => String(s).replace(/[^A-Za-z0-9_]/g, '_');
 
 /**
  * @param {{ maxObjects: number, objects: { id: string, fn: string, shadowFn?: string, cut?: boolean }[], terrainGlsl?: string|null,
- *           sceneRay?: boolean }} o
+ *           sceneRay?: boolean, shadowEnd?: boolean }} o
  * @returns {{ head: string, body: string }}
  */
-export function worldGlsl({ maxObjects, objects, terrainGlsl = null, sceneRay = true }) {
+export function worldGlsl({ maxObjects, objects, terrainGlsl = null, sceneRay = true, shadowEnd = false }) {
   const N = maxObjects;
   const hasTerrain = !!terrainGlsl;
   const anyShadowFn = objects.some((ob) => ob.shadowFn);
@@ -95,13 +95,15 @@ vec3 worldDirToLocal(int i, vec3 d) { return worldQuatInvRot(objQuat[i], d); }
 #define WORLD_FAR 1e5
 vec3 gWorldRange[WORLD_N];   // per object, current ray: (t entry, t exit, inflation) of the inflated bound sphere
 int gWorldKind = -1;         // kind of the last ray started (-1: no per-ray hook ran -> Euclidean early-out only)
-
+${shadowEnd ? `float gWorldShEnd = -1e9;  // shadow ray started last: exit t of the last object range (worldShadowEnd)
+float gWorldShRo = 0.0;     // its origin height and (rd.y, |rd.xz|, |rd|)
+vec3 gWorldShRd = vec3(0.0, 1.0, 1.0);\n` : ''}
 // Ray / bound-sphere ranges for the ray that starts now (kind 0 primary, 1 bounce, 2 shadow, 3 AO ray).
 // The sphere is inflated by a margin (radius fraction + 8 px footprint) and, for shadow rays, by WORLD_SHADOW_ANGLE
 // as seen from the ray origin, so rays that miss it keep a clearance outside any penumbra.
 void worldSceneRay(vec3 ro, vec3 rd, float tmin, float tmax, int kind) {
   gWorldKind = kind;
-  float camOff = length(ro - uCamPos);
+${shadowEnd ? '  gWorldShEnd = -1e9;\n' : ''}  float camOff = length(ro - uCamPos);
   float ia = 1.0 / max(dot(rd, rd), 1e-12);
   for (int i = ENGINE_ZERO; i < WORLD_N; i++) {
     vec4 bs = objBound[i];
@@ -117,8 +119,32 @@ void worldSceneRay(vec3 ro, vec3 rd, float tmin, float tmax, int kind) {
       if (disc >= 0.0) { float sq = sqrt(disc); r = vec3(-b - sq, -b + sq, infl); }
     }
     gWorldRange[i] = r;
-  }
-}
+${shadowEnd ? '    if (kind == 2) gWorldShEnd = max(gWorldShEnd, r.y);\n' : ''}  }
+${shadowEnd ? `  gWorldShRo = ro.y; gWorldShRd = vec3(rd.y, length(rd.xz), length(rd));\n` : ''}}
+${shadowEnd ? `// The engine's optional shadow-ray end (render/shader.js, sceneShadowEnd): a model opts in with
+//   float sceneShadowEnd(float ang) { return worldShadowEnd(ang); }
+// when its map() / mapShadow() is the world alone. Past the returned t (along the shadow ray started last):
+//   * objects: t is past the exit of every inflated bound-sphere range, where worldSkip() returns WORLD_FAR for each of
+//     them (same test, same numbers: gRayS > r.y), so no object is in the field any more;
+//   * terrain: f = terrainSDF >= y - maxHeight, and y only rises (rd.y > 0). The estimator's angle for a sample h after a
+//     sample ph is >= h * c / t, c = sqrt(1 - (g / 2)^2), g = h / ph <= 1 + q, q = the most f can grow per metre of ray
+//     (max of rd.y for the plane term and k (rd.y + s |rd.xz|) for the height term, s = the slope bound, k = terrainK();
+//     steps are <= ph). t is where (y - maxHeight) c / t reaches ang; it stays above it from there on.
+// So every later sample has an angle >= ang. Valid for ang <= WORLD_SHADOW_ANGLE only (the ranges are inflated by that
+// angle; above it 1e20 = no early end), and 1e20 without the per-ray ranges or when the ray does not clear the terrain.
+// Not covered: the one sample whose previous sample was still an object's value (g is then not bounded by q).
+float worldShadowEnd(float ang) {
+  if (gWorldKind != 2 || WORLD_CULL_SHADOW == 0 || ang > WORLD_SHADOW_ANGLE) return 1e20;
+  float tE = gWorldShEnd;
+#ifdef WORLD_HAS_TERRAIN
+  float sl = terrainSlope(), q = max(gWorldShRd.x, (gWorldShRd.x + sl * gWorldShRd.y) * terrainK()) / max(gWorldShRd.z, 1e-6);
+  float g = 0.5 * (1.0 + clamp(q, 0.0, 1.0));
+  float den = gWorldShRd.x - ang * gWorldShRd.z * inversesqrt(max(1.0 - g * g, 1e-6));
+  if (den <= 1e-4) return 1e20;
+  tE = max(tE, (terrainRange().y - gWorldShRo) / den);
+#endif
+  return tE;
+}` : ''}
 ${sceneRay ? `#ifndef WORLD_NO_SCENE_RAY
 void sceneRay(vec3 ro, vec3 rd, float tmin, float tmax, int kind) { worldSceneRay(ro, rd, tmin, tmax, kind); }
 #endif` : '// (world created with sceneRay: false: no per-ray hook emitted)'}

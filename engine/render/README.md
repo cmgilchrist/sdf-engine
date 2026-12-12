@@ -54,6 +54,9 @@ The GLSL contract:
   - `vec4 atmosphere(vec3 ro, vec3 rd, float tHit, Env e)`: participating media (dust, plumes). Returns premultiplied colour and opacity composited over the shaded surface or sky; `tHit` is the primary hit distance (1e9 on a miss).
   - `float mapShadow(vec3 p)` (`HAS_MAP_SHADOW`): a cheaper, conservative distance (<= `map(p).x`) used by soft-shadow
     rays, AO taps and AO rays. Primary hits, normals and materials always use `map()`.
+  - `float sceneShadowEnd(float ang)` (draft / high): called once per shadow ray, after `sceneRay()`; returns a t along the ray
+    past which no sample has a clearance angle below `ang` (1e20: unknown). The shadow ray ends there instead of walking to
+    the scene box. Models without it keep their program text. The world layer provides `worldShadowEnd(ang)`.
   - `void sceneRay(vec3 ro, vec3 rd, float tmin, float tmax, int kind)` (`HAS_SCENE_RAY`): called once at the start of every
     marched ray (kind 0 primary, 1 bounce, 2 shadow, 3 AO ray), before its first `map()`. Use it for per-ray part culling:
     ray/box-test each part once, store the ranges in globals, and skip parts in `map()` when `gRayS` is outside their range.

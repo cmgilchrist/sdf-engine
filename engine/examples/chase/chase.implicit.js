@@ -28,6 +28,7 @@ const world = createWorld({
   maxObjects: 4,
   terrain,
   sceneRay: false, // worldperf emits the hook and calls worldSceneRay
+  shadowEnd: true, // worldShadowEnd(): shadow rays stop above the dunes and past the last object range
   objects: [
     { id: 'worm', fn: worm.fn, shadowFn: worm.shadowFn, bound: worm.initialBound },
     { id: 'target', fn: 'chTarget', shadowFn: 'chTargetShadow', bound: { center: [0, 0.6, 0], radius: 1.35 } },
@@ -113,6 +114,7 @@ ${world.glsl}
 vec2 map(vec3 p) { return worldMapV(p); }
 bool mapShadowOn() { return true; }
 float mapShadow(vec3 p) { return worldMapShadow(p); }
+float sceneShadowEnd(float ang) { return worldShadowEnd(ang); }
 bool sceneBounds(vec3 ro, vec3 rd, out float t0, out float t1) {
   return engineBoxClip(ro, rd, vec3(-48.0, -12.0, -48.0), vec3(48.0, 22.0, 48.0), t0, t1);
 }

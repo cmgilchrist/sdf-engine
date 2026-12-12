@@ -120,3 +120,13 @@ RTX, native 1920x1080, High, moving frames, TAA off, min of 3 sweeps (ms per fra
 | dive t 19-22, mean / worst | 22.2 / 29.4 | 13.7 / 19.8 |
 | strike t 12-16, mean / worst | 16.6 / 19.0 | 16.4 / 19.1 (unchanged; no spray there) |
 
+- Commit: 2747d20 (round 5). Next: strike frames (follow t 12.75-15.25, 16-19 ms) and the rest of the breach (worst 24 ms).
+- Checkpoint 01:25: r5f full follow sweep (RTX): mean 13.58 ms (74 fps), worst 25.3 ms at breach t 5.25. Round 7 session (shadow ceiling, spray nearest-first) running in _work/rounds/r7.
+- Checkpoint 01:30: r5f sweeps: wide mean 16.05 ms (worst 28.1 at strike t 14.25), director mean 16.8 ms (worst 58.2 at maw close-up t 13).
+- Checkpoint 01:55: r7/01 shadow-ray end (model hook sceneShadowEnd, world option shadowEnd): RTX gate PASS on 10 chase + 10 other scenes; follow strike t 12-16 mean 17.2 -> 15.1 ms, worst 21.6 -> 17.2 ms; breach unchanged. r7/02 nearest-first spray: slower (breach worst 24.9 -> 30.6), rejected.
+
+## Round 6: shadow rays end early (strike)
+- Shadow rays used to walk to the top of the scene box at the capped step (16.5 map() calls per pixel at the strike). New optional model hook `sceneShadowEnd(ang)` (world option `shadowEnd: true`, the chase opts in): a shadow ray ends once it is past every object's range and high enough above the terrain's max height that no later sample can fall below the clearance angle that still changes the result. Models without the hook compile to the same program text as before (pins unchanged). RTX gate: 0.000 / 0.000 on all 20 scenes.
+- Rejected: nearest-first spray groups (breach worst 24.9 -> 30.6 ms), finer spray groups (no gain over 4 x 3).
+- Follow view, RTX native 1080p High, moving frames, min of 3: strike t 12-16 mean 17.2 -> 15.1 ms, worst 21.6 -> 17.2 ms; breach unchanged.
+

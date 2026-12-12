@@ -17,6 +17,7 @@
 //       // objects last.
 //     ],
 //     sceneRay: true,                      // false: emit no per-ray hook (no per-ray culling, or the model calls worldSceneRay)
+//     shadowEnd: false,                    // true: emit worldShadowEnd(ang) for the engine's sceneShadowEnd hook (world.glsl.js)
 //   });
 //   model.scene = world.extendScene({ maxSteps, ... })      // + world.uniforms (objPosScale / objQuat / objBound [N] vec4, objCount
 //                                                          //   int) + terrain.extendScene (R16F textures2d + <name>Range uniform)
@@ -42,7 +43,7 @@ export { identity as quatIdentity, multiply as quatMultiply, rotate as quatRotat
 // ---------------------------------------------------------------- world
 const vec3 = (v, d) => (Array.isArray(v) || ArrayBuffer.isView(v)) && v.length >= 3 ? [+v[0], +v[1], +v[2]] : d.slice();
 
-export function createWorld({ maxObjects, terrain = null, objects = [], sceneRay = true } = {}) {
+export function createWorld({ maxObjects, terrain = null, objects = [], sceneRay = true, shadowEnd = false } = {}) {
   const N = Math.max(1, Math.floor(maxObjects ?? objects.length) || 1);
   if (objects.length > N) throw new Error(`createWorld: ${objects.length} objects > maxObjects ${N}`);
   const ids = new Map();
@@ -52,7 +53,7 @@ export function createWorld({ maxObjects, terrain = null, objects = [], sceneRay
     ids.set(ob.id, i);
   });
   const terrainGlsl = terrain ? (typeof terrain === 'string' ? terrain : terrain.glsl) : null;
-  const { head, body } = worldGlsl({ maxObjects: N, objects, terrainGlsl, sceneRay });
+  const { head, body } = worldGlsl({ maxObjects: N, objects, terrainGlsl, sceneRay, shadowEnd });
 
   const posScale = new Float32Array(N * 4), quatArr = new Float32Array(N * 4), boundArr = new Float32Array(N * 4);
   const state = objects.map(() => null);

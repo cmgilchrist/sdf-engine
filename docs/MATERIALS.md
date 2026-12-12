@@ -247,7 +247,7 @@ always emitted.
 
 ## Wear driven by the SDF
 
-**Curvature.** `ml_curvature(p, h)` samples the *wrapped* field `f = mlBaseMap` (without displacement) at the hit and
+**Curvature.** `ml_fieldTaps(p, n, h, wantCurv, wantAo)` samples the *wrapped* field `f = mlBaseMap` (without displacement) at the hit and
 at four tetrahedral offsets `e_i` of radius `h`, in one loop with a single `mlBaseMap` call:
 
 ```
@@ -266,7 +266,13 @@ one extra call site (compilers that inline every call do not duplicate the scene
 return 0; `edgeWear` / `cavity` with `gain: 0` do not reference curvature at all.
 
 **AO.** `M.ao` is the engine's ambient occlusion, which the engine pre-fills into `Mat.occ` before `material()`; it
-costs nothing extra and marks occluded corners at the scale of `scene.aoRadius`.
+marks occluded corners at the scale of `scene.aoRadius`. In moving frames (the live view) the engine's AO taps are fixed
+and `M.ao` costs nothing extra. While accumulating (stills, offline video frames) the engine jitters its tap heights per
+pixel and sample; that averages out in the shading, but a wear mask thresholds the value, and the jitter came out as
+grain in stills and as shimmer in videos. So in accumulating frames, for the ids whose graph reads `ao`, the same loop
+that takes the curvature taps re-evaluates the engine's tap AO without the jitter (3 taps in draft, 5 in high / ultra,
+same heights, weights and resolve as `render/shaders/ao.glsl.js`, pass 3 like the engine's taps; the wrapped field
+without micro-displacement). Stills then show the mask the live view shows. Knob `stableAo: 0` turns this off.
 
 **Mask helpers** (floats in [0, 1]; `amount` may be a node, e.g. `M.param('wear')`; `scale` is a number):
 
@@ -320,7 +326,7 @@ Decals are applied after the material graph, in declaration order (later decals 
 | `ids` | `'all'` | restrict to ids (same selectors as `assign`) |
 | `frame` | none | a declared frame: `center / normal / up` are then in link space |
 
-**Images.** `DECAL_DESIGNS` has `warning` (aspect 2), `emblem` (1), `scale` (4), `stencil` (3, `stencil(S, text)`) and
+**Images.** `DECAL_DESIGNS` has `warning` (aspect 2), `emblem` (1), `scale` (4), `stencil` (3, `stencil(S, text)`: the cap height shrinks with the text length so the lettering stays between the chevrons) and
 `plate` (1.6), all generated in JS with no third-party artwork. Images are square and stretched over the box, so pick
 `size[0] / size[1]` equal to the design's aspect. Custom images use the painter: `createPainter(S, aspect)` gives
 `fill(sdf, '#rrggbb', alpha)`, `erase(sdf)` and `toUint8(matte)`, in coordinates x in [-aspect/2, aspect/2], y in
@@ -417,6 +423,7 @@ effective budget is `min(preset, scene.maxSteps)`. Lower `L` by reducing the amp
 | `lodBias` | 0.5 | 0 | 0 | extra mip bias in octaves on every `pbr()` fetch (blurrier, cheaper) |
 | `octaveDrop` | 1 | 0 | 0 | octaves removed from every `fbm` / `ridged` node (never below 1) |
 | `curvature` | 1 | 1 | 1 | 0 removes the 5 curvature taps (wear masks then see curvature 0: AO, noise and gravity only) |
+| `stableAo` | 1 | 1 | 1 | 0: `ao` keeps the engine's per-sample jitter while accumulating (grainy masks in stills); no effect on moving frames |
 | `bump` | 0 | 1 | 1 | 0 removes procedural bump (4 evaluations of each height graph) |
 | `displace` | 1 | 1 | 1 | 0 removes micro-displacement from `map()` |
 | `displaceShadows` | 0 | 1 | 1 | 0: shadow / AO rays skip the pattern (no micro self-shadowing) |

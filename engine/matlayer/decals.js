@@ -125,6 +125,8 @@ export function createPainter(S = 512, aspect = 1) {
 }
 
 // ---------------------------------------------------------------- designs (generic, invented for this repo)
+// stencil layout (painter units, half width 1.5): lettering inside |x| <= textHalf (stroke included), chevrons outside it
+export const STENCIL = Object.freeze({ textHalf: 1.06, chevron: Object.freeze({ tip: 1.38, back: 1.24, rise: 0.15, weight: 0.023 }) });
 export const DECAL_DESIGNS = {
   // warning label, aspect 2: yellow plate, black border, warning triangle, two text lines, hazard stripes
   warning(S = 512) {
@@ -161,11 +163,14 @@ export const DECAL_DESIGNS = {
     }
     return { data: p.toUint8(), aspect: a, S };
   },
-  // paint stencil, aspect 3: text between two chevrons
+  // paint stencil, aspect 3: text between two chevrons. The cap height shrinks for long texts so the lettering always
+  // ends clear of the chevrons (a text of n glyphs is (6 n - 2) / 6 cap heights wide).
   stencil(S = 512, text = 'LIFT HERE') {
-    const a = 3, p = createPainter(S, a);
-    p.fill(sd.text(text, 0, 0, 0.3, 0.021), '#f2f2ee');
-    for (const s of [-1, 1]) p.fill(sd.union(sd.segment(s * 1.36, 0.0, s * 1.22, 0.17, 0.03), sd.segment(s * 1.36, 0.0, s * 1.22, -0.17, 0.03)), '#f2f2ee');
+    const a = 3, p = createPainter(S, a), n = Math.max(1, String(text).length);
+    const h = Math.min(0.3, (2 * STENCIL.textHalf * 6) / (6 * n - 2)), wt = 0.07 * h;
+    p.fill(sd.text(text, 0, 0, h, wt), '#f2f2ee');
+    const { tip, back, rise, weight } = STENCIL.chevron;
+    for (const s of [-1, 1]) p.fill(sd.union(sd.segment(s * tip, 0.0, s * back, rise, weight), sd.segment(s * tip, 0.0, s * back, -rise, weight)), '#f2f2ee');
     return { data: p.toUint8(), aspect: a, S };
   },
   // data plate, aspect 1.6: dark anodised plate with engraved lines and four rivets

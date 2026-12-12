@@ -48,7 +48,7 @@ const build = (model, q = 'high') => buildSceneFragmentShader(normalizeSceneMode
   layer.assign({ id: 1 }, M.surface({ albedo: M.mix('#101010', '#f0f0f0', n), roughness: M.saturate(M.add(0.5, n)) }));
   const c = layer.compile();
   ok(count(c.glsl, /ml_fbmGradient\(P \* 37\.0/g) === 1, 'a shared subgraph is emitted once');
-  ok(!c.glsl.includes('float ml_curvature') && !c.glsl.includes('mlTexA') && !c.glsl.includes('mlTexD') && !c.glsl.includes('ml_dKnurl'),
+  ok(!c.glsl.includes('ml_fieldTaps') && !c.glsl.includes('mlTexA') && !c.glsl.includes('mlTexD') && !c.glsl.includes('ml_dKnurl'),
     'unused features are not emitted (no curvature taps, no texture arrays, no decals, no displacement)');
   ok(!c.uses.curv && !c.uses.tex && c.sets.length === 0 && Object.keys(c.uniforms).length === 0, 'usage report of a pure procedural layer');
   ok(!/\$\d|undefined|NaN/.test(c.glsl), 'no unresolved placeholders in the generated GLSL');
@@ -69,8 +69,9 @@ const build = (model, q = 'high') => buildSceneFragmentShader(normalizeSceneMode
   const c = layer.compile();
   ok(c.sets.join() === 'cast_iron,sand' && c.decalImages.join() === 'warning,emblem', 'texture sets and decal images are collected once each, in first-use order');
   ok(Object.keys(c.uniforms).join() === 'mlF_link0,mlF_link1,mlF_link2', 'a used frame declares three vec4 row uniforms');
-  ok(count(c.glsl, /c\.curv = ml_curvature\(p, max\(0\.002/g) === 1 && c.glsl.includes('if ((id > 0.5 && id < 1.5) || (id > 1.5 && id < 3.5)) c.curv'), 'one curvature call, only for the ids whose material reads curvature');
-  ok(count(c.glsl, /mlBaseMap\(/g) === 2, 'the wrapped field has two call sites: map() and the curvature loop');
+  ok(count(c.glsl, /ml_fieldTaps\(p, n, max\(0\.002/g) === 1 && c.glsl.includes('bool mlWc = (id > 0.5 && id < 1.5) || (id > 1.5 && id < 3.5),'), 'one field-tap call, curvature only for the ids whose material reads it');
+  ok(c.glsl.includes('mlWa = ML_STABLE_AO == 1 && uStochastic > 0.5 && ((id > 1.5 && id < 3.5));'), 'jitter-free AO taps only while accumulating and only for the ids whose material reads ao');
+  ok(count(c.glsl, /mlBaseMap\(/g) === 2, 'the wrapped field has two call sites: map() and the field-tap loop');
   ok(c.glsl.includes('float mlH0(vec3 P, MlCtx c, MlS sBase)') && c.glsl.includes('#if ML_BUMP'), 'bump height compiles to a function, gated by ML_BUMP');
   ok(c.glsl.includes('wear') && c.bounds.length === 1 && c.bounds[0].L > 1, 'param node and displacement bound present');
   const src = build(layer.apply(bare)).source;
@@ -172,6 +173,17 @@ const build = (model, q = 'high') => buildSceneFragmentShader(normalizeSceneMode
     for (let i = 3; i < im.data.length; i += 4) { if (im.data[i] > 250) opaque++; if (im.data[i] < 5) clear++; }
     for (let i = 0; i < im.data.length; i++) if (im.data[i] !== im2.data[i]) { same = false; break; }
     ok(im.data.length === 96 * 96 * 4 && opaque > 50 && clear > 50 && same && im.aspect > 0, `decal "${name}": ${opaque} opaque / ${clear} clear texels, aspect ${im.aspect}, deterministic`);
+  }
+  // stencil lettering: the first and the last glyph end clear of the chevrons, for the default and for a long text
+  for (const text of ['LIFT HERE', 'KEEP CLEAR OF MOVING PARTS']) {
+    const S = 256, im = M.DECAL_DESIGNS.stencil(S, text), col = new Array(S).fill(0);
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) if (im.data[(j * S + i) * 4 + 3] > 40) col[i]++;
+    const runs = []; let start = -1;
+    for (let i = 0; i <= S; i++) { const on = i < S && col[i] > 0; if (on && start < 0) start = i; if (!on && start >= 0) { runs.push([start, i - 1]); start = -1; } }
+    const first = runs[0], second = runs[1], last = runs[runs.length - 1], prev = runs[runs.length - 2];
+    const chev = (r) => r[1] - r[0] + 1 < 0.08 * S;      // a chevron is ~6 % of the width, well under any word
+    ok(runs.length >= 4 && chev(first) && chev(last) && second[0] - first[1] > 0.02 * S && last[0] - prev[1] > 0.02 * S && first[0] > 0 && last[1] < S - 1,
+      `stencil "${text}": chevrons separate from the lettering (gaps ${second[0] - first[1] - 1} / ${last[0] - prev[1] - 1} texels of ${S})`);
   }
 }
 

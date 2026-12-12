@@ -216,8 +216,12 @@ export function createGallery(opts = {}) {
     layer.displace({ id: 26 }, M.displace.weld({ a: [c4[0], 0, c4[2]], dir: [1, 0, 0], pitch: 0.0042 }), { amplitude: 6e-4 });
     // plates: brushed steel = noise stretched along x
     const brush = M.fbm({ p: M.mul(M.P, [0.012, 1, 1]), scale: 260, octaves: 3, basis: 'value' });
-    layer.assign({ id: 27 }, M.blend(M.surface({ albedo: '#a9acb0', roughness: M.add(0.3, M.mul(brush, 0.12)), metal: 1,
-      bump: { height: brush, amount: 8e-6, eps: 1.5e-4 } }), M.surface({ albedo: '#2a2018', roughness: 0.8 }), M.cavity({ amount: M.mul(grime, 0.4), scale: 60, sharpness: 1.5 })));
+    // grime in two steps so no blend band is brighter than both of its sides: first an oily film (still metal, same
+    // roughness, only darker), then matte dirt in the core of the film
+    const brushed = M.surface({ albedo: '#a9acb0', roughness: M.add(0.3, M.mul(brush, 0.12)), metal: 1, bump: { height: brush, amount: 8e-6, eps: 1.5e-4 } });
+    const film = M.cavity({ amount: M.mul(grime, 0.3), scale: 60, breakup: 0.3, sharpness: 4 });
+    const oily = M.surface({ from: brushed, albedo: '#1d1711' });
+    layer.assign({ id: 27 }, M.blend(M.blend(brushed, oily, film), M.surface({ albedo: '#241b13', roughness: 0.8 }), M.smoothstep(0.7, 1.0, film)));
   }
   // 28 / 29: combined: painted housing with edge wear, grime, streaks, a data plate and a warning label; knurled knob
   {
@@ -233,7 +237,7 @@ export function createGallery(opts = {}) {
     layer.displace({ id: 28 }, M.displace.knurl({ origin: [c5[0] - 0.036, 0, c5[2]], axis: [0, 1, 0], count: 36, lead: 0.004, rMin: 0.015, zRange: [0.114, 0.142], fade: 0.0015 }), { amplitude: 3.5e-4 });
   }
   // world-space decal: a paint stencil on the floor in front of the wear block
-  layer.decal({ image: 'stencil', center: [cell(2, 1)[0], 0, cell(2, 1)[2] + 0.115], normal: [0, 1, 0], up: [0, 0, -1], size: [0.15, 0.05, 0.02], opacity: 0.85, roughness: 0.6, flatten: 0.2, ids: { id: 1 } });
+  layer.decal({ image: 'stencil', center: [cell(2, 1)[0], 0, cell(2, 1)[2] + 0.12], normal: [0, 1, 0], up: [0, 0, -1], size: [0.18, 0.06, 0.02], opacity: 0.85, roughness: 0.6, flatten: 0.2, ids: { id: 1 } });
 
   // the drum's link transform (local -> world), the same rotation the GLSL applies: decals and materials ride it
   layer.updateFrames = (ctx) => {

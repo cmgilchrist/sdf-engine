@@ -6,7 +6,7 @@
 //   MlS     a layered surface sample: albedo, roughness, metal, spec, emissive, occ, shading normal n, height, sss
 //   ml_footprint   analytic ray differentials: the world-space extent of one pixel on the tangent plane
 //   ml_triplanar   UV-free PBR sampling from two texture arrays with whiteout normal blending and textureGrad
-//   ml_curvature   signed curvature of the wrapped field from 5 taps (one call site)
+//   ml_fieldTaps   signed curvature of the wrapped field from 5 taps + jitter-free AO taps (one call site)
 //   ml_decal       box-projected decal with normal-angle and depth fade
 import { ML_VALUE_LIP } from './noise.glsl.js';
 
@@ -89,24 +89,36 @@ MlS ml_triplanar(MlCtx c, vec3 P, int layer, float scale, float blendK, float lo
 }
 `;
 
-// Curvature of the wrapped field at the hit: lap(f) / |grad f| from 4 tetrahedral taps and the centre, times the tap
-// radius h (dimensionless: 2 h / r on a sphere of radius r, about +-1 on a sharp 90 degree edge, 0 on flats). Dividing by
-// |grad f| makes it independent of the field's local scale, so under-estimating (scaled) fields read the same as exact
-// ones. Positive = convex (edges, bumps), negative = concave (creases, cavities). 5 field samples; layer.js emits one
-// call for all materials, so the wrapped field has one extra call site.
+// Field taps at the hit, in ONE loop with a single mlBaseMap call (layer.js emits one call for all materials, so the
+// wrapped field has one extra call site). Returns (curvature, ambient occlusion).
+// Curvature: lap(f) / |grad f| from 4 tetrahedral taps and the centre, times the tap radius h (dimensionless: 2 h / r on
+// a sphere of radius r, about +-1 on a sharp 90 degree edge, 0 on flats). Dividing by |grad f| makes it independent of
+// the field's local scale, so under-estimating (scaled) fields read the same as exact ones. Positive = convex (edges,
+// bumps), negative = concave (creases, cavities). 5 field samples.
+// Ambient occlusion: the engine's tap AO (render/shaders/ao.glsl.js: same heights, weights and resolve) WITHOUT its
+// per-sample jitter. While accumulating (uStochastic) the engine jitters the tap heights per pixel and sample; a wear
+// mask thresholds the AO, so the jitter would come out as grain in stills and shimmer in videos. layer.js takes these
+// taps only then; moving frames already have fixed taps and use the engine's value (no extra cost live).
 export const ML_WEAR_GLSL = /* glsl */ `
-float ml_curvature(vec3 p, float h) {
+vec2 ml_fieldTaps(vec3 p, vec3 n, float h, bool wantCurv, bool wantAo) {
+  float s = 0.0, f0 = 0.0, occ = 0.0, ws = 0.0, R = max(uAoRadius, 1e-3); vec3 g = vec3(0.0);
 #if ML_CURV
-  float s = 0.0, f0 = 0.0; vec3 g = vec3(0.0);
-  for (int i = ENGINE_ZERO; i < 5; i++) {
-    vec3 e = i < 4 ? ml_tetra(i) : vec3(0.0);
-    float f = mlBaseMap(p + e * h).x;
-    if (i < 4) { s += f; g += e * f; } else f0 = f;
-  }
-  return clamp(2.0 * (s - 4.0 * f0) / max(length(g), 1e-9), -4.0, 4.0);
+  int i0 = wantCurv ? 0 : 5;
 #else
-  return 0.0;
+  int i0 = 5;
 #endif
+  int i1 = wantAo ? 5 + ENGINE_AO_TAPS : 5;
+  for (int i = i0 + ENGINE_ZERO; i < i1; i++) {
+    vec3 e = i < 4 ? ml_tetra(i) : vec3(0.0);
+    float k = float(i - 5) / float(ENGINE_AO_TAPS - 1), ah = R * (k + 1.0 / 15.0);
+    if (i >= 5) gPass = 3;                       // the engine's AO taps run in pass 3 (models may simplify their field there)
+    float f = mlBaseMap(i < 5 ? p + e * h : p + n * ah).x;
+    if (i < 4) { s += f; g += e * f; } else if (i == 4) f0 = f;
+    else { float w = pow(0.9, 4.0 * k); occ += (ah - f) * w; ws += w; }
+  }
+  gPass = 1;
+  return vec2(i0 == 0 ? clamp(2.0 * (s - 4.0 * f0) / max(length(g), 1e-9), -4.0, 4.0) : 0.0,
+    ws > 0.0 ? clamp(1.0 - 0.45 * 4.0951 * (occ / ws) / R, 0.0, 1.0) : 1.0);
 }
 `;
 

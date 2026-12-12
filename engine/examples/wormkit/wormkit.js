@@ -60,6 +60,24 @@ function crSeg(P, n, i, S) {
     S[4 + k] = m1;                               // b
   }
 }
+// End tangents of segment i for the shader (wk_spine builds the cubic from them with mul / add only). Same formula as crSeg,
+// but from the uploaded float32 points C and rounded to float32 at every step, the way the shader used to compute it.
+function crTan(C, n, i, TA, TB) {
+  const f = Math.fround, i1 = 4 * i, i2 = 4 * (i + 1);
+  const p0 = (k) => i > 0 ? C[i1 - 4 + k] : f(f(2 * C[i1 + k]) - C[i2 + k]);
+  const p3 = (k) => i + 2 < n ? C[i2 + 4 + k] : f(f(2 * C[i2 + k]) - C[i1 + k]);
+  const len = (x, y, z) => f(Math.sqrt(f(f(f(x * x) + f(y * y)) + f(z * z))));
+  const knot = (l) => f(Math.sqrt(Math.max(l, f(1e-6))));
+  const t01 = knot(len(f(C[i1] - p0(0)), f(C[i1 + 1] - p0(1)), f(C[i1 + 2] - p0(2))));
+  const t12 = knot(len(f(C[i2] - C[i1]), f(C[i2 + 1] - C[i1 + 1]), f(C[i2 + 2] - C[i1 + 2])));
+  const t23 = knot(len(f(p3(0) - C[i2]), f(p3(1) - C[i2 + 1]), f(p3(2) - C[i2 + 2])));
+  const t02 = f(t01 + t12), t13 = f(t12 + t23);
+  for (let k = 0; k < 4; k++) {
+    const q0 = p0(k), q1 = C[i1 + k], q2 = C[i2 + k], q3 = p3(k), e = f(q2 - q1);
+    TA[i1 + k] = f(e + f(t12 * f(f(f(q1 - q0) / t01) - f(f(q2 - q0) / t02))));
+    TB[i1 + k] = f(e + f(t12 * f(f(f(q3 - q2) / t23) - f(f(q3 - q1) / t13))));
+  }
+}
 const ev = (S, k, t) => S[k] + t * (S[4 + k] + t * (S[8 + k] + t * S[12 + k]));
 const tan = (S, k, t) => S[4 + k] + t * (2 * S[8 + k] + 3 * t * S[12 + k]);
 const speed = (S, t) => Math.hypot(tan(S, 0, t), tan(S, 1, t), tan(S, 2, t));
@@ -88,8 +106,9 @@ export function wormKitUrlOptions() {
 export function createWormKit(opts = {}) {
   const o = { ...DEFAULTS, ...opts };
   const ctrl = new Float32Array(4 * MAXC), aux = new Float32Array(4 * MAXC), seg = new Float32Array(4 * MAXC), kap = new Float32Array(4 * MAXC);
+  const tanA = new Float32Array(4 * MAXC), tanB = new Float32Array(4 * MAXC);
   const vals = {
-    wkCtrl: ctrl, wkAux: aux, wkSeg: seg, wkKap: kap, wkCount: 0,
+    wkCtrl: ctrl, wkAux: aux, wkSeg: seg, wkKap: kap, wkTanA: tanA, wkTanB: tanB, wkCount: 0,
     wkShape: [1, o.platesAround, 0.3, o.lod], wkMaw: [0.5, 1, 0, o.needleScale], wkBreath: [0, 0, 0, 0],
   };
   let matLen = o.length;
@@ -102,7 +121,7 @@ export function createWormKit(opts = {}) {
   function update(points, inp = {}) {
     const n = points.length;
     if (n < 2 || n > MAXC) throw new Error(`wormkit: need 2..${MAXC} spine points, got ${n}`);
-    ctrl.fill(0); aux.fill(0); kap.fill(0);
+    ctrl.fill(0); aux.fill(0); kap.fill(0); tanA.fill(0); tanB.fill(0);
     let poly = 0;
     for (let i = 0; i < n; i++) {
       const q = points[i];
@@ -157,6 +176,7 @@ export function createWormKit(opts = {}) {
       let dev = 0, rmax = P[4 * i + 3];
       if (i < n - 1) {
         crSeg(P, n, i, S);
+        crTan(ctrl, n, i, tanA, tanB);
         // Bezier hull B1 = a + b/3, B2 = B3 - (b + 2c + 3d)/3: the curve and its radius stay inside it
         for (let h = 0; h < 2; h++) {
           const B = (k) => h === 0 ? S[k] + S[4 + k] / 3
@@ -237,6 +257,8 @@ export function createWormKit(opts = {}) {
       wkAux: { type: 'vec4', count: MAXC },    // rotation-minimising normal, arc length (kitSplinePack)
       wkSeg: { type: 'vec4', count: MAXC },
       wkKap: { type: 'vec4', count: MAXC },    // curvature vector at each spine point (mean of both sides, continuous)    // per point: chord deviation of segment i, its capsule radius, ring phase, rest radius
+      wkTanA: { type: 'vec4', count: MAXC },   // Catmull-Rom tangent of segment i at its start (the cubic's b) ...
+      wkTanB: { type: 'vec4', count: MAXC },   // ... and at its end: the shader builds the segment cubic from the two
       wkCount: { type: 'int' },
       wkShape: { type: 'vec4' },               // spline length, plates per ring, near distance (m), lod on
       wkMaw: { type: 'vec4' },                 // gape 0..1, maw pulse, rim pulse 0..1, needle count scale

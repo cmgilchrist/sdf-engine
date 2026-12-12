@@ -95,3 +95,10 @@ RTX, High, 1920x1080 native, no adaptive scaling (ms per sample of a 16-spp stil
 
 Live follow rig through breach, chase and strike (t 8-20), accumulation pass GPU ms at native 1080p, two runs each: before 15.0-19.1 ms (mean 16.2, 52-67 fps GPU ceiling); after 13.9-17.7 ms (mean 14.9, 57-72 fps). Mean frame now fits the 16.6 ms budget; the worst strike frames still peak just above it.
 
+
+## Round 4: High recovered, worm segment builds
+- A full before/after pass (pre-refactor tree vs round 3, every scene, 7 reps) showed High 3-8 % slower on the non-chase scenes, already from the refactor: setting up the ambient ray inside the inner loop (so a pixel could start it without waiting for its neighbours' shadow rays) is slower on the RTX. Moved back to the inner loop's exit, pixel-identical: High +4 to +8 % (sandworm turntable +5 %, maw +6 %, primitives +4 %, worldbench wide +7 %, sculpt +8 %), draft within 2 %.
+- Worm: Catmull-Rom tangents uploaded per segment (no sqrt/divide in the cubic build), Newton steps reuse the cubic value. Pixel-identical. Chase High still shots 1-5 % faster (director t13 -5 %, wide t15 -5 %, follow t12 -3 %).
+- Rejected: lazy angle, packed chord length (within 1 %).
+- New tool engine/tools/frame-sweep.mjs: moving-frame GPU time per animation time, min of N passes. It shows what phase-averaged probes hid: in the follow view the breach (t 4-7) and the dive (t 19.5-21.5) cost 25-38 ms at native 1080p, the strike 16-19 ms, the rest 13-15 ms.
+

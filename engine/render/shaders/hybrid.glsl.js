@@ -4,7 +4,7 @@
 export const HYBRID_GLSL = /* glsl */ `
 // ---------------------------------------------------------------- draft / high: hybrid sphere tracer
 // One state machine around one map() call: 0 primary march, 1 normal taps, 2 AO taps, 6 shading setup (material,
-// bump, sun direction; outside the inner loop), 3 shadow ray, 7 ambient-ray setup (inside the inner loop), 4 AO ray
+// bump, sun direction; outside the inner loop), 3 shadow ray, 7 ambient-ray setup (outside the inner loop), 4 AO ray
 // (accumulating only), 5 done.
 vec3 engineRender(vec3 ro, vec3 rd, Env e) {
   gHitT = 1e9;
@@ -35,17 +35,6 @@ vec3 engineRender(vec3 ro, vec3 rd, Env e) {
   // the loop that holds the map() call (keeps that loop body small)
   for (int ph = ENGINE_ZERO; ph < 3; ph++) {
     for (int it = ENGINE_ZERO; it < budget; it++) {
-      if (st == 7) {
-        // accumulating: one cosine-distributed ambient ray per sample; else done. Set up here, inside the loop, so a
-        // pixel whose shadow ray ended starts its AO ray while its neighbours are still marching their shadow rays
-        // (no wait at a loop exit between the two rays)
-        st = 5;
-        if (!stoch) break;
-        aoD = engineCosineDir(nb, engineRand2());
-        if (dot(aoD, n) < 0.0) aoD = reflect(aoD, n);
-        ar = engineAORayBegin(t);
-        st = 4; rayNew = true; rayO = p; rayD = aoD; rayT0 = ar.mint; rayT1 = ar.R; rayKind = 3;
-      }
 #ifdef HAS_SCENE_RAY
       if (rayNew) sceneRay(rayO, rayD, rayT0, rayT1, rayKind);
 #endif
@@ -96,7 +85,7 @@ vec3 engineRender(vec3 ro, vec3 rd, Env e) {
         float vis = engineAORayStep(ar, h.x);
         if (vis >= 0.0) { aoVis = vis; st = 5; }
       }
-      if (st == 5 || st == 6) break;   // done, or the shading setup (outside the inner loop) is next
+      if (st >= 5) break;
     }
     // inner budget exhausted (not reached: every state ends on its own budget first)
     if (st < 3) return bg;
@@ -120,6 +109,17 @@ vec3 engineRender(vec3 ro, vec3 rd, Env e) {
           sh = engineShadowBegin(off, s1, k, stoch ? 0.0 : tan(min(sunAng, 1.2)), 0.0);
           st = 3; rayNew = true; rayO = so; rayD = l; rayT0 = off; rayT1 = s1; rayKind = 2;
         } else sha = 1.0;
+      }
+    }
+    if (st == 7) {
+      // accumulating: one cosine-distributed ambient ray per sample; else done. Set up at the inner loop's exit:
+      // starting it inside the loop (no wait between the shadow and AO rays) measured 4-8 % slower on an RTX GPU
+      st = 5;
+      if (stoch) {
+        aoD = engineCosineDir(nb, engineRand2());
+        if (dot(aoD, n) < 0.0) aoD = reflect(aoD, n);
+        ar = engineAORayBegin(t);
+        st = 4; rayNew = true; rayO = p; rayD = aoD; rayT0 = ar.mint; rayT1 = ar.R; rayKind = 3;
       }
     }
     if (st == 5) break;

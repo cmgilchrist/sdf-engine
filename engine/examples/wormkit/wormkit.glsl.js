@@ -110,17 +110,6 @@ struct WkSpine {
   float t;     // segment parameter
   float lb;     // lower bound of the worm surface distance over all segments (capsules)
 };
-void wk_crSeg(int i, out vec4 a, out vec4 b, out vec4 c, out vec4 d) {
-  vec4 P1 = wkCtrl[i], P2 = wkCtrl[i + 1];
-  vec4 P0 = i > 0 ? wkCtrl[i - 1] : 2.0 * P1 - P2;
-  vec4 P3 = i + 2 < wkCount ? wkCtrl[i + 2] : 2.0 * P2 - P1;
-  float t01 = sqrt(max(length(P1.xyz - P0.xyz), 1e-6));
-  float t12 = sqrt(max(length(P2.xyz - P1.xyz), 1e-6));
-  float t23 = sqrt(max(length(P3.xyz - P2.xyz), 1e-6));
-  vec4 m1 = (P2 - P1) + t12 * ((P1 - P0) / t01 - (P2 - P0) / (t01 + t12));
-  vec4 m2 = (P2 - P1) + t12 * ((P3 - P2) / t23 - (P3 - P1) / (t12 + t23));
-  a = P1; b = m1; c = -3.0 * P1 + 3.0 * P2 - 2.0 * m1 - m2; d = 2.0 * P1 - 2.0 * P2 + m1 + m2;
-}
 // rings per metre of arc at spine point i (central difference)
 float wk_phSlope(int i) {
   int a = max(i - 1, 0), b = min(i + 1, wkCount - 1);
@@ -131,7 +120,7 @@ float wk_phSlope(int i) {
 // far from the nearest SURFACE point and can jump between two minima; this one does not. A segment builds its cubic only
 // when its capsule can hold a surface nearer than maxD and nearer than the best so far. The chord projection seeds Newton.
 WkSpine wk_spine(vec3 p, float maxD) {
-  float bestF = 1e30, best2 = 1e30, bestT = 0.0, lowB = 1e20; int bestI = -1;
+  float bestF = 1e30, bestT = 0.0, lowB = 1e20; int bestI = -1;
   vec4 ba = vec4(0.0), bb = vec4(0.0), bc = vec4(0.0), bd = vec4(0.0);
   for (int i = ENGINE_ZERO; i < WK_MAXC - 1; i++) {
     if (i >= wkCount - 1) break;
@@ -142,21 +131,24 @@ WkSpine wk_spine(vec3 p, float maxD) {
     float surf = cl - wkSeg[i].y;                             // capsule: + largest radius and relief
     lowB = min(lowB, surf);
     if (surf > maxD || surf >= bestF) continue;
-    vec4 a, b, c, d;
-    wk_crSeg(i, a, b, c, d);
+    // the segment cubic in power form from the packed end tangents (wormkit.js crTan): no sqrt or divide here
+    vec4 a = wkCtrl[i], P2 = wkCtrl[i + 1], b = wkTanA[i], m2 = wkTanB[i];
+    vec4 c = -3.0 * a + 3.0 * P2 - 2.0 * b - m2, d = 2.0 * a - 2.0 * P2 + b + m2;
     // coarse: the chord projection and t = 0, 0.5, 1; every f(t) is an upper value of the distance, so keep the smallest seen
-    // (Newton then stays within 0.25 of the best sample)
+    // (Newton then stays within 0.25 of the best sample). c0 carries the curve at t: each Newton step starts from the point
+    // the previous one evaluated (the coarse winner for the first), so no point is evaluated twice
     float t = h, fBest = 1e30, tBest = h;
+    vec4 c0 = vec4(0.0);
     for (int k = ENGINE_ZERO; k < 4; k++) {
       float tk = k == 0 ? h : float(k - 1) * 0.5;
       vec4 ck = kit_crEval(a, b, c, d, tk);
       float fk = length(ck.xyz - p) - ck.w;
-      if (fk < fBest) { fBest = fk; tBest = tk; }
+      if (fk < fBest) { fBest = fk; tBest = tk; c0 = ck; }
     }
     t = tBest;
     for (int k = ENGINE_ZERO; k < WK_NEWTON; k++) {
       // f(t) = |q| - r, q = c(t) - p: Newton on f'(t) = dot(q, c')/|q| - r' (a plain gradient step where f is not convex)
-      vec4 c0 = kit_crEval(a, b, c, d, t), c1 = kit_crTan(b, c, d, t), c2 = kit_crAcc(c, d, t);
+      vec4 c1 = kit_crTan(b, c, d, t), c2 = kit_crAcc(c, d, t);
       vec3 q = c0.xyz - p;
       float L = max(length(q), 1e-5), qc = dot(q, c1.xyz), cc = dot(c1.xyz, c1.xyz);
       float g = qc / L - c1.w;
@@ -165,13 +157,10 @@ WkSpine wk_spine(vec3 p, float maxD) {
       vec4 cn = kit_crEval(a, b, c, d, tn);
       float fn = length(cn.xyz - p) - cn.w;
       if (fn < fBest) { fBest = fn; tBest = tn; }
-      t = tn;
+      t = tn; c0 = cn;
     }
-    t = tBest;
-    vec4 ce = kit_crEval(a, b, c, d, t);
-    vec3 q = ce.xyz - p;
-    float q2 = dot(q, q), f = fBest;
-    if (f < bestF) { bestF = f; best2 = q2; bestT = t; bestI = i; ba = a; bb = b; bc = c; bd = d; }
+    // (the winner's centreline distance comes from its point below: no extra evaluation per segment)
+    if (fBest < bestF) { bestF = fBest; bestT = tBest; bestI = i; ba = a; bb = b; bc = c; bd = d; }
   }
   WkSpine sp;
   sp.seg = bestI; sp.t = bestT; sp.lb = lowB; sp.fold = 1.0; sp.lip = 1.0;
@@ -181,7 +170,8 @@ WkSpine wk_spine(vec3 p, float maxD) {
     return sp;
   }
   vec4 cp = kit_crEval(ba, bb, bc, bd, bestT);
-  sp.c = cp.xyz; sp.r = cp.w; sp.d = sqrt(best2);
+  vec3 qb = cp.xyz - p;
+  sp.c = cp.xyz; sp.r = cp.w; sp.d = sqrt(dot(qb, qb));
   vec4 v4 = kit_crTan(bb, bc, bd, bestT);
   vec3 v1 = v4.xyz;
   sp.T = normalize(v1);

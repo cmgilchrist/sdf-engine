@@ -96,6 +96,6 @@ Worldbench N/A: those scenes load the same sandworm volume (`swBaseTex`). Both t
 
 ## Left out
 
-Inria's rasterizer is not vendored (its licence is not MIT). The EWA Jacobian, SH basis, and `.splat` layout are implemented here and cited in `docs/SPLATS.md`. A back-to-front 8-bit path is the automatic fallback when float blending is missing. It is not a second renderer.
+Inria's rasterizer is not vendored (its licence is not MIT). The EWA Jacobian, SH basis, and `.splat` layout are implemented here and cited in `docs/SPLATS.md`. When float blending is missing, the same front-to-back blend targets an 8-bit buffer and values above 1 clip.
 
 DONE

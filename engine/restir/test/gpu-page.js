@@ -105,7 +105,7 @@ async function live(name, opts, frames) {
 (async () => {
   try {
     const N = +(new URLSearchParams(location.search).get('frames') || 96);
-    const ref = await accumulated('reference', { mode: 'reference', plainSamples: 8 }, N * 2);
+    const ref = await accumulated('reference', { mode: 'reference', refSamples: 8 }, N * 2);
     compare('reference', ref, ref);
     compare('plain-area', await accumulated('plain-area', { mode: 'plain', shadows: 'area', plainSamples: 4 }, N), ref);
     compare('restir-unbiased', await accumulated('restir-unbiased', { quality: 'ultra' }, N), ref);

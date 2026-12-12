@@ -208,6 +208,7 @@ export function createRestirRenderer(target, model, opts = {}) {
     const before = table.count;
     table.set(lights);
     lightsDirty = true;
+    if (before !== table.count) needReset = true;   // reservoirs hold light indices
     if (lightSnapshot) {
       let same = before === table.count;
       for (let i = 0; same && i < lightSnapshot.length; i++) if (lightSnapshot[i] !== table.data[i]) same = false;
@@ -385,7 +386,7 @@ export function createRestirRenderer(target, model, opts = {}) {
     const radius = S.spatialRadius * (ih / 1080);
     if (cfg.plain) {
       lit = T.spat[si];
-      pass('light', P.spatial, lit, { ...G, uPlainSamples: S.plainSamples, uFinal: 1, uSpatialSamples: 0, uSpatialRadius: 0, uIllumClamp: cfg.ref ? 1e6 : S.fireflyClamp }, iw, ih);
+      pass('light', P.spatial, lit, { ...G, uPlainSamples: cfg.ref ? S.refSamples : S.plainSamples, uPlainCandidates: cfg.ref ? S.refCandidates : 1, uFinal: 1, uSpatialSamples: 0, uSpatialRadius: 0, uIllumClamp: cfg.ref ? 1e6 : S.fireflyClamp }, iw, ih);
       finalRes = null;
     } else {
       const pr = finalRes || T.spat[si];   // (no history: any texture that is not this pass's target; never sampled)
@@ -396,7 +397,7 @@ export function createRestirRenderer(target, model, opts = {}) {
       for (let k = 0; k < n; k++) {
         const dst = T.spat[si];
         pass(k === n - 1 ? 'spatial' : 'spatial0', P.spatial, dst, { ...G, uRes0: src.tex[0], uRes1: src.tex[1], uSpatialSamples: S.spatialSamples,
-          uSpatialRadius: Math.max(2, radius), uFinal: k === n - 1 ? 1 : 0, uPlainSamples: 1, uIllumClamp: accumulate ? 1e6 : S.fireflyClamp }, iw, ih);
+          uSpatialRadius: Math.max(2, radius), uFinal: k === n - 1 ? 1 : 0, uPlainSamples: 1, uPlainCandidates: 1, uIllumClamp: accumulate ? 1e6 : S.fireflyClamp }, iw, ih);
         src = dst; if (k < n - 1) si = 1 - si;
       }
       lit = src; finalRes = src;

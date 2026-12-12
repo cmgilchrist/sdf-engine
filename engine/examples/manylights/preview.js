@@ -130,6 +130,7 @@ async function runBench() {
   const useQuery = rr.timerQueries;
   const ms = [];
   let n = 0, t0 = 0, drawn = 0;
+  const start = performance.now();
   rr.onGpuFrame = (v, frame) => { if (useQuery && frame >= warm) ms.push(v); };
   await new Promise((done) => {
     const tick = () => {
@@ -141,7 +142,9 @@ async function runBench() {
       if (n >= warm) drawn++;
       n++;
       window.__bench = { done: false, frames: ms.length };
-      if (ms.length >= want || n > warm + want * 4) done(); else requestAnimationFrame(tick);
+      // unthrottled rAF can outrun the GPU: once frames queue up, wait for it so the timer results can arrive
+      if (useQuery && n - warm - ms.length > 6) rr.sync();
+      if (ms.length >= want || performance.now() - start > 600000) done(); else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
@@ -225,7 +228,7 @@ function runLive() {
     if (dt > 0) fps += (1 / dt - fps) * 0.05;
     const i = rr.info, s = i.settings;
     hud.textContent = !drew ? 'compiling shaders…'
-      : `${i.lights} lights · ${i.mode === 'restir' ? `ReSTIR (${s.candidates} candidates, ${s.spatialSamples} neighbours, ${s.bias}, ${s.shadows} shadows)` : i.mode === 'plain' ? `plain light sampling (${s.plainSamples} rays / px)` : `reference (${i.accumulated} spp)`}\n`
+      : `${i.lights} lights · ${i.mode === 'restir' ? `ReSTIR (${s.candidates} candidates, ${s.spatialSamples} neighbours, ${s.bias}, ${s.shadows} shadows)` : i.mode === 'plain' ? `plain light sampling (${s.plainSamples} rays / px)` : `reference (${i.accumulated * s.refSamples} rays / px)`}\n`
       + `${i.quality} · ${i.internal.w}x${i.internal.h} · denoiser ${s.denoise && i.mode !== 'reference' ? 'on' : 'off'} · ${fps.toFixed(0)} fps · GPU ${gpu == null ? '-' : gpu.toFixed(1) + ' ms'} · ${i.gpu}`;
   };
   requestAnimationFrame(tick);

@@ -13,7 +13,8 @@
 //                 for the denoiser, and the reservoir that the next frame's temporal pass reads (W = 0 when the final
 //                 ray was blocked: visibility reuse).
 //                 RESTIR_PLAIN: no reservoirs; uPlainSamples independent power-sampled lights with a shadow ray each
-//                 (the comparison baseline, and the reference when accumulated with RESTIR_AREA).
+//                 (the comparison baseline). The reference accumulates the same estimator with RESTIR_AREA and RIS
+//                 over uPlainCandidates candidates per ray.
 // Bias (documented in docs/RESTIR.md):
 //   default (biased): 1/M normalisation. Neighbours whose surface cannot see the chosen light still count in M, which
 //     darkens penumbrae and contact regions slightly; the normal / depth tests bound it. One shadow ray per pass.
@@ -90,6 +91,7 @@ uniform int   uSpatialSamples;
 uniform float uSpatialRadius;
 uniform float uFinal;          // 1: last spatial pass (final visibility ray + shading)
 uniform int   uPlainSamples;
+uniform int   uPlainCandidates;
 uniform float uIllumClamp;
 #define RS_MAXN 8
 
@@ -106,11 +108,20 @@ void main() {
   vec3 dif = vec3(0.0), spc = vec3(0.0);
 #ifdef RESTIR_PLAIN
   for (int j = ENGINE_ZERO; j < uPlainSamples; j++) {
-    float pdf;
-    int li = rsPickLight(pdf);
-    RsSample y = rsEval(s, li, engineRand2());
-    if (y.pHat > 0.0 && pdf > 0.0) {
-      float k = rsShadow(s.p, s.n, s.t, y.l, y.reach, y.tanR) / pdf;
+    // uPlainCandidates == 1: one power-sampled light. > 1 (reference): RIS over that many candidates first, which
+    // is still unbiased (weight wsum / (K pHat)) and converges much faster
+    RsSample y = rsEval(s, -1, vec2(0.0));
+    float wsum = 0.0;
+    for (int i = ENGINE_ZERO; i < uPlainCandidates; i++) {
+      float pdf;
+      int li = rsPickLight(pdf);
+      RsSample c = rsEval(s, li, engineRand2());
+      float w = pdf > 0.0 ? c.pHat / pdf : 0.0;
+      wsum += w;
+      if (engineRand() * wsum < w) y = c;
+    }
+    if (y.pHat > 0.0) {
+      float k = rsShadow(s.p, s.n, s.t, y.l, y.reach, y.tanR) * wsum / (float(uPlainCandidates) * y.pHat);
       dif += y.dif * k; spc += y.spc * k;
     }
   }

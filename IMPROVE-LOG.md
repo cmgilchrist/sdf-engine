@@ -130,3 +130,28 @@ RTX, native 1920x1080, High, moving frames, TAA off, min of 3 sweeps (ms per fra
 - Rejected: nearest-first spray groups (breach worst 24.9 -> 30.6 ms), finer spray groups (no gain over 4 x 3).
 - Follow view, RTX native 1080p High, moving frames, min of 3: strike t 12-16 mean 17.2 -> 15.1 ms, worst 21.6 -> 17.2 ms; breach unchanged.
 
+- Commit: 404ba3c (round 6). Final measurement job (full sweeps, base vs final all scenes with quality) started 01:45.
+- Checkpoint 01:55: final job running on the RTX; round 8 session running in _work/rounds/r8.
+- Checkpoint 02:05: r6f full sweeps (RTX, native 1080p High, min of 3): follow mean 12.9 ms (77 fps), t 7.5-19 mean 14.1 / max 17.6, breach max 26.6, dive max 17.3, 16/97 frames over 16.6 ms (r4f: 35/97); wide mean 14.8 (r4f 18.6); director mean 17.3 (r4f 19.5), maw close-up still 59 ms. Testing r8/02 worm segment groups.
+- Checkpoint 02:15: final job27 at worldbench quality captures; job28 (r8/02 gate + strike sweeps) queued behind it.
+- Checkpoint 02:30: final job27 non-chase part done, chase part running.
+- Checkpoint 02:42: final quality (RTX, FLIP/SSIM vs 256-spp path-traced reference): chase all 8 views identical to the live lab's renderer; primitives High FLIP 0.180 -> 0.074, Draft 0.188 -> 0.089; every other scene identical. Chase stills (16 spp 1080p) vs live renderer: 5-37 % faster. r8/02 RTX gate PASS; strike sweeps running.
+
+## Round 7 (not merged) and stop
+- Worm segment groups (4 bound spheres of 6 segments, exact, world cut): RTX gate 0.000 on the chase set, but the RTX became shared with other Chrome GPU work during its timing (the same scene read 26-57 ms between passes), so no keep decision could be made. Left out of main. Loop stopped here: the GPU can no longer be measured to the 3 % the stop rule needs.
+
+## Final state (main at the round-6 commit)
+Chase, native 1920x1080, High, moving frames, no adaptive scaling, RTX laptop GPU (Chrome, ANGLE Vulkan), min of 3 sweeps over t 0-24 in 0.25 s steps:
+
+| view | round 3 (chase adopted) | final | frames over 16.6 ms |
+|---|---|---|---|
+| follow, mean | 16.4 ms (61 fps) | 12.9 ms (77 fps) | 35/97 -> 16/97 |
+| follow, run t 7.5-19 mean / worst | 15.1 / 19.0 | 14.1 / 17.6 | |
+| follow, strike t 12.75-15.25 worst | 19.2 | 17.2-17.6 | |
+| follow, breach t 3.5-7.5 worst | 38.8 | 24-26.6 | |
+| follow, dive t 19-22 worst | 36.3 | 17.3 | |
+| wide, mean | 18.7 | 14.8 | 53/97 -> 39/97 |
+| director, mean | 20.6 | 17.3 | worst: maw close-up t 13, 59 ms |
+
+Image quality vs a 256-sample path-traced reference (FLIP lower is better): chase identical to the live renderer on all 8 views; primitives High 0.180 -> 0.074, Draft 0.188 -> 0.089 (SSIM 0.82 -> 0.89); all other scenes identical. Every kept change passed the pixel gate at 0.000 / 0.000.
+

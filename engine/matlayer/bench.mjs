@@ -11,6 +11,7 @@
 //      bench each demo with &before=1 = without the material layer, so the cost of the layer is visible), TIMEOUT (seconds per
 //      run, default 600), OUT (optional dir: writes bench.json with all runs), HEADED=1 (visible window; recommended on Windows
 //      laptops), CHROME (executable; default: installed Google Chrome), PORT (existing server),
+//      ML (layer knob overrides passed as &ml=, e.g. ML=curvature:0,bump:0,triMinWeight:0.1), TEX (texture-array size, &tex=),
 //      ANGLE (vulkan | d3d11 | gl | swiftshader; default vulkan on Windows, gl elsewhere; swiftshader = software smoke test).
 import { chromium } from 'playwright-core';
 import fs from 'fs';
@@ -69,7 +70,8 @@ const all = [];
 let failed = false;
 log(`matlayer bench: ${W}x${H}, ANGLE ${angle}, demos ${demos.join(',')}, presets ${presets.join(',')}, ${RUNS} run(s) x ${FRAMES} frames (+${WARM} warm-up)${withBefore ? ', before + after' : ''}`);
 for (const demo of demos) for (const preset of presets) for (const before of withBefore ? [true, false] : [false]) {
-  const q = new URLSearchParams({ demo, quality: preset, bench: '1', frames: FRAMES, warm: WARM, ...(view ? { view } : {}), ...(before ? { before: '1' } : {}) });
+  const q = new URLSearchParams({ demo, quality: preset, bench: '1', frames: FRAMES, warm: WARM, ...(view ? { view } : {}), ...(before ? { before: '1' } : {}),
+    ...(env.ML && !before ? { ml: env.ML } : {}), ...(env.TEX ? { tex: env.TEX } : {}) });
   const url = `http://localhost:${port}/examples/materials-showcase/preview.html?${q}`;
   const label = `${demo} ${preset}${before ? ' (before)' : ''}`;
   const runs = [];

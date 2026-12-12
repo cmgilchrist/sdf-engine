@@ -459,6 +459,8 @@ Serve the engine directory (`node engine/tools/serve.mjs`, port 5178) and open
 | `&bench=1` | live benchmark (`&frames=300`, `&warm=60`, `&orbit=6` deg/s) |
 | `&tex=512` | texture-array layer size (default 1024) |
 | `&view=`, `&quality=draft\|high\|ultra`, `&<param>=` | the usual raylab options |
+| `&ml=k:v,k:v` | override layer quality knobs for every preset, e.g. `&ml=curvature:0,bump:0` (bench: env `ML`) |
+| `&aniso=4` | anisotropy of the texture arrays (default 8) |
 | `&shot=<view>&t=&w=&h=&spp=` | deterministic shot mode |
 
 **Bench page.** With `&bench=1` the camera orbits, the animation plays, the internal scale is pinned to 1 and TAA

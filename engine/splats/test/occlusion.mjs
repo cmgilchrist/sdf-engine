@@ -68,6 +68,12 @@ try {
   for (let i = 0; i < n; i++) { sumA += lum(a, i * 4); sumB += lum(b, i * 4); }
   const meanA = sumA / n, meanB = sumB / n;
   ok(meanA > meanB + 8, `room raises mean luminance ${meanA.toFixed(1)} vs sdf-only ${meanB.toFixed(1)}`);
+  const chk = A.info && A.info.check;
+  ok(!!chk && chk.ok && chk.indexMismatch === 0, `GPU self-check (${chk ? `index mismatches ${chk.indexMismatch}, pos err ${chk.posMaxErr}, radius err ${chk.radiusMaxRelErr.toExponential(1)}` : 'none'})`);
+  if (chk) {
+    ok(Math.abs(chk.visibleFrac - chk.visibleFracCpu) < 0.01 && chk.visibleFrac > 0.1, `visible fraction GPU ${chk.visibleFrac.toFixed(3)} CPU ${chk.visibleFracCpu.toFixed(3)}`);
+    ok(chk.coverage > 0.5, `splat coverage ${chk.coverage.toFixed(3)} (mean radius ${chk.meanRadiusPx.toFixed(2)} px)`);
+  }
   const probe = A.info && A.info.probe;
   ok(!!probe, 'probe pixel published');
   if (probe) {

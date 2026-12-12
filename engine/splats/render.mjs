@@ -52,7 +52,7 @@ const page = await browser.newPage({ viewport: { width: W, height: H }, deviceSc
 page.on('pageerror', (e) => console.error('[pageerror]', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.error('[console]', m.text().slice(0, 400)); });
 const q = new URLSearchParams({
-  clean: '1', quality, dpr: '1', w: String(W), h: String(H), taa: '0', view: 'room',
+  clean: '1', quality, dpr: '1', w: String(W), h: String(H), taa: '0', view: 'room', live: '0',
 });
 if (count) q.set('count', count);
 if (splat) {

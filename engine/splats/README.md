@@ -23,7 +23,7 @@ node engine/splats/ply-to-splat.mjs in.ply out.splat [--crop minx,miny,minz,maxx
 
 Crop, then stride over the survivors, then one splat per voxel (highest opacity), then a hard cap by opacity.
 
-`syntheticRoom(count, seed)` builds a deterministic room (floor, ceiling, walls, a window, a column, a small plant) so the repo does not carry a capture.
+`syntheticRoom(count, seed)` builds a deterministic room so the repo does not carry a capture: plank floor and rug with the props' baked shadows, wainscot walls, a window, a skylight, pictures, a sideboard, a lamp, a bench, a column and two plants. Gaussian size follows the count (sigma = 0.62 · sqrt(area / n)), so surfaces stay closed from a few thousand splats to a million.
 
 ## Place
 
@@ -91,12 +91,13 @@ node tools/serve.mjs
 
 node engine/splats/test/splats.test.mjs
 node engine/splats/bench.mjs          # W H PRESETS COUNT RUNS HEADED CHROME ANGLE
-node engine/splats/render.mjs         # OUT W H SECONDS FPS SPP COUNT QUALITY
+node engine/splats/render.mjs         # OUT W H SECONDS FPS SPP COUNT QUALITY VIEWS NAME
+#   SPLAT=<path or url> FRAME SCALE YAW PITCH ROLL TX TY TZ GROUND CAM=px,py,pz,tx,ty,tz[,fov]
 ```
 
 The bench page orbits with the preset's `pinScale`, one 1/60 s step per frame. A sample is a frame that drew. GPU time is the sum of the raymarch timer, the TAA timer, and the splat timer (`EXT_disjoint_timer_query_webgl2`) when a new query result has landed. Otherwise that frame is timed submit-to-done (`sr.sync()`). `bench.mjs` prints one JSON line per preset: the runs, and the minimum of the means.
 
-`render.mjs` loads the page once, writes `splats-room.png`, `splats-close.png`, `splats-wide.png`, and an orbit `splats-orbit.mp4` (ffmpeg, 30 fps, 8 s unless overridden).
+`render.mjs` loads the page once, writes `splats-room.png`, `splats-close.png`, `splats-wide.png`, and an orbit `splats-orbit.mp4` (ffmpeg, 30 fps, 8 s unless overridden). With `SPLAT=` it renders a `.splat` / `.ply` capture instead (files are named `capture-*`). Each still prints a `CHECK` line from `compositor.selfCheck(camera)`: index mismatches, position error, visible fraction and mean radius on the GPU against the CPU, and the splat coverage. The script exits 5 when a check fails. See `docs/SPLATS.md` (Precision and the self-check).
 
 ## Limits
 

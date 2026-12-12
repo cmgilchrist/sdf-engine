@@ -103,7 +103,38 @@ Splats outside the frustum (with a margin of a few scales) are omitted by the wo
 
 High is what a 1920×1080 frame is tuned against. The target on an RTX-class GPU is at most 16.6 ms. This repository's software GL does not measure that. `engine/splats/bench.mjs` opens the live demo at `?bench=1` (playwright-core, the same Chrome flags as `tools/gpu-probe.mjs`, plus `--enable-unsafe-webgpu --enable-features=Vulkan`, `HEADED=1` and `CHROME` honoured) and prints one JSON line per preset: per-run mean and p95, and the minimum of the means. The page publishes `window.__bench = { frames, gpuMsMean, gpuMsP95, fps }` from frames that actually drew. The sample is the disjoint-timer sum when a new query has landed, and a submit-to-done readback when the query does not advance.
 
-`engine/splats/render.mjs` writes 1920×1080 stills (`splats-room.png`, `splats-close.png`, `splats-wide.png`) and an 8 s, 30 fps orbit mp4. `OUT` is the output directory. `W`, `H`, `SECONDS`, `FPS`, `SPP`, `COUNT`, `QUALITY` override the defaults. Stills use several samples. The clip uses one moving sample per frame so it matches the live picture.
+## Precision and the self-check
+
+GLSL ES gives `sampler2D` a default precision of `lowp`; `precision highp float` does not change it. SwiftShader ignores the qualifier. An RTX through ANGLE Vulkan honoured it: float texels came back at 16 bits, so a sorted index above 2048 snapped to a neighbour and one above 65504 became infinite. A million-splat room drew as a strip of dotted rows (the first 65k floor splats, many times over). Two things prevent it:
+
+- every shader with a sampler declares `precision highp sampler2D`;
+- the sorted order is a `Uint32` instanced attribute (`splatIndex`), so no index passes through a float texel. Only `?sort=gpu` reads its order from a texture.
+
+`compositor.selfCheck(camera)` verifies the GPU path with numbers. It draws a sample of the sorted order (up to 4096 splats) through the same vertex shader into a float target, one pixel per splat, and reads back the index, the stored position (x+y+z), and the clamped radius (0 when culled). The same sample goes through `projectSplat` on the CPU.
+
+| field | meaning |
+|---|---|
+| `indexMismatch` | sampled splats whose index did not survive the trip (must be 0) |
+| `posMaxErr` | largest error of the position checksum (0 with float32 texels, about 1e-3 at half precision) |
+| `visibleFrac`, `visibleFracCpu` | fraction of all splats that pass the frustum and the vertex-stage cull |
+| `meanRadiusPx`, `meanRadiusPxCpu` | mean footprint radius of those splats, in pixels |
+| `radiusMaxRelErr`, `visMismatch` | worst radius disagreement, and splats culled on one side only |
+| `coverage`, `meanAlpha` | pixels of the accumulation target with alpha above 0.5, and its mean alpha |
+| `ok` | `indexMismatch == 0`, `posMaxErr < 1e-5`, `radiusMaxRelErr < 1%`, `visMismatch` under 0.5% |
+
+The page publishes it as `window.__splatCheck` after a shot and in `__labInfo.check`. `render.mjs` prints one `CHECK` line per still and exits 5 if any fails. `bench.mjs` stores it in each row. `coverage` is not part of `ok` (it depends on the scene), but a closed room reads about 0.9 and the broken RTX frame would have read about 0.02.
+
+## Rendering a capture
+
+`SPLAT=<path or url>` makes `render.mjs` load a `.splat` or `.ply` instead of the synthetic room. A local path is handed to the page by the script (nothing is copied into the tree). Placement comes from `FRAME`, `SCALE`, `YAW`, `PITCH`, `ROLL`, `TX`, `TY`, `TZ`, `GROUND=1`; `CAM=px,py,pz,tx,ty,tz[,fov]` sets one custom camera, `VIEWS` picks the stills, `NAME` the file prefix (default `capture`). The Tanks and Temples train from the antimatter15 demo set, beside the props:
+
+```bash
+curl -L -o /tmp/train.splat https://huggingface.co/cakewalk/splat-data/resolve/main/train.splat
+SPLAT=/tmp/train.splat FRAME=y-down SCALE=2.3 YAW=149.84 PITCH=5.66 ROLL=-1.29 TX=-5.87 TY=1.7 TZ=-5.89 \
+  VIEWS=room,wide OUT=out node engine/splats/render.mjs
+```
+
+`engine/splats/render.mjs` writes 1920×1080 stills (`splats-room.png`, `splats-close.png`, `splats-wide.png`) and an 8 s, 30 fps orbit mp4. `OUT` is the output directory. `W`, `H`, `SECONDS` (0 skips the clip), `FPS`, `SPP`, `COUNT`, `QUALITY` override the defaults. Stills use several samples. The clip uses one moving sample per frame so it matches the live picture.
 
 ## Demo
 

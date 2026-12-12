@@ -289,5 +289,25 @@ function plyAscii(vals) {
   ok(!glsl.includes('#version') && !gpu.includes('#version'), 'shaders omit #version (three GLSL3 prepends it)');
 }
 
+// 14. A sampler's default precision is lowp. Every shader that declares a sampler asks for highp,
+// and the sorted index reaches the vertex stage as an integer attribute.
+{
+  const { SPLAT_VERT, SPLAT_FRAG, COMBINE_FRAG } = await import('../splat.glsl.js');
+  const fs = await import('fs');
+  const gpu = fs.readFileSync(new URL('../gpu-sort.js', import.meta.url), 'utf8');
+  const stages = [SPLAT_VERT, SPLAT_FRAG, COMBINE_FRAG, ...gpu.split('/* glsl */').slice(1)];
+  const bad = stages.filter((src) => /uniform\s+sampler2D/.test(src) && !/precision\s+highp\s+sampler2D/.test(src));
+  ok(bad.length === 0, `every sampler stage declares precision highp sampler2D (${stages.length} stages, ${bad.length} without)`);
+  ok(/in\s+uint\s+splatIndex/.test(SPLAT_VERT), 'the sort order is an integer vertex attribute');
+}
+
+// 15. fitCount keeps exactly the cap when a file is slightly over it, spread over the whole file
+{
+  const c = blank(1030);
+  for (let i = 0; i < 1030; i++) { c.pos[i * 3] = i; c.rot[i * 4 + 3] = 1; c.opacity[i] = 1; }
+  const f = fitCount(c, 1000);
+  ok(f.count === 1000 && f.pos[0] === 0 && f.pos[999 * 3] >= 1028, `fitCount 1030 -> ${f.count}, last x ${f.pos[999 * 3]}`);
+}
+
 console.log(`fails ${fails}`);
 process.exit(fails ? 1 : 0);

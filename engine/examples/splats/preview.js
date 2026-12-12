@@ -285,7 +285,8 @@ window.addEventListener('drop', async (e) => {
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  if (shotting) return;
+  // live=0 (render.mjs): one frame to come up, then only __splat.shot() draws.
+  if (shotting || (P.get('live') === '0' && seen)) return;
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   // Bench steps a fixed 1/60 so the orbit keeps moving even when rAF runs faster than the camera epsilon.

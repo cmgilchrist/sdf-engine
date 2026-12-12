@@ -45,8 +45,8 @@ const q = new URLSearchParams({
   clean: '1', quality, dpr: '1', w: String(W), h: String(H), taa: '0', view: 'room',
 });
 if (count) q.set('count', count);
-await page.goto(`http://127.0.0.1:${port}/examples/splats/preview.html?${q}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
-await page.waitForFunction(() => window.__labReady === true && !window.__splatError, null, { timeout: 180000 });
+await page.goto(`http://127.0.0.1:${port}/examples/splats/preview.html?${q}`, { waitUntil: 'domcontentloaded', timeout: 600000 });
+await page.waitForFunction(() => window.__labReady === true && !window.__splatError, null, { timeout: 600000 });
 
 async function grab(file, view, t, samples, moving) {
   // toDataURL in the same turn as the shot. A locator screenshot waits for the element to be

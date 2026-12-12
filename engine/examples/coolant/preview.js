@@ -59,9 +59,9 @@ function init(sr, renderer) {
   fluid.setColliderUniforms(machine.apply(0).uniforms);
   coolant = createCoolant({
     chain: machine.chain,
-    nozzles: machine.nozzles.map((n) => ({ id: n.id, link: n.link, pos: n.pos, kind: 'flood', aim: 'auto', aimOffset: [0, 0.012, 0], pressureBar: 0.6, flowLpm: 24, spread: 0.035 })),
+    nozzles: machine.nozzles.map((n) => ({ id: n.id, link: n.link, pos: n.pos, kind: 'flood', aim: 'auto', aimOffset: [0, 0.012, 0], pressureBar: 0.6, flowLpm: 12, spread: 0.03 })),
     toolTip: machine.toolTipLocal,
-    tsc: { pressureBar: 20, flowLpm: 9, spread: 0.12 },
+    tsc: { pressureBar: 20, flowLpm: 9, spread: 0.04 },
     fluid: coolantName,
     // a 6 mm grid cannot resolve 10 m/s jets at 60 Hz: exit speeds are scaled down and clamped to the solver's CFL limit
     velocityScale: 0.22, maxSpeed: fluid.info.maxSpeed * 0.9,
@@ -80,6 +80,12 @@ function simFrame() {
   coolant.update(FRAME);
   fluid.setColliderUniforms(s.uniforms);
   const ems = coolant.emitters({ linkVelocity: () => headVel }).map((e) => ({ ...e, pos: [...e.pos], dir: [...e.dir] }));
+  // through-tool outlet: the solver spawns a stream one particle spacing + one stream radius ahead of the exit point;
+  // move the exit back by that much so the jet starts at the tool tip instead of hanging detached below it
+  for (const e of ems) if (e.kind === 'tsc') {
+    const back = fluid.info.radius * 1.5 + Math.sqrt(e.rate * fluid.info.particleVolume / (Math.PI * Math.max(e.speed, 1e-3))) - 0.002;
+    for (let i = 0; i < 3; i++) e.pos[i] -= e.dir[i] * back;
+  }
   // cutter spray: while the spindle turns, a share of what reaches the tool leaves as a radial fan of droplets
   const wet = ems.reduce((a, e) => a + e.rate, 0);
   if (wet > 0 && s.spindleRpm > 500) {

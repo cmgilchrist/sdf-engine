@@ -32,7 +32,7 @@ export const COOLANT_FLUIDS = {
       ior: 1.34,
       absorption: [4, 2, 1.5], // 1/m
       scattering: 260, // 1/m, milky
-      phase: 0.75, // mostly forward scattering: see-through extinction 260 * 0.25 = 65 1/m (translucent in mm, milky in cm)
+      phase: 0.65, // mostly forward scattering: see-through extinction 260 * 0.35 = 91 1/m (translucent in mm, milky in cm)
       albedo: [0.86, 0.92, 0.97], // single-scatter albedo: slightly blue white
       roughness: 0.025,
       foamColor: [0.95, 0.97, 0.98],

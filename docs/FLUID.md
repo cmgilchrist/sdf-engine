@@ -166,7 +166,7 @@ the bulk scattering coefficient. Metals stay metals.
 | `ior` | | 1.34 | 1.47 |
 | `absorption` | 1/m rgb | 4, 2, 1.5 | 8, 30, 110 |
 | `scattering` | 1/m | 260 | 0.5 |
-| `phase` (g) | | 0.75 | 0 |
+| `phase` (g) | | 0.65 | 0 |
 | `albedo` | rgb | 0.86, 0.92, 0.97 | 1.0, 0.9, 0.6 |
 | `roughness` | | 0.025 | 0.02 |
 | `foam` | | 0.2 | 0.15 |
@@ -180,6 +180,8 @@ the bulk scattering coefficient. Metals stay metals.
   `flow / particleVolume`. `velocityScale` and `maxSpeed` map the physical speed into what the grid resolves; the
   simulation widens the stream so the flow stays right at the reduced speed.
 - `fluid: 'emulsion' | 'oil'` selects properties and appearance.
+- Demo nozzles: 2 x 12 L/min flood (an 11 mm stream at the scaled exit speed), 9 L/min through the spindle. In the M88
+  segment the tool retracts 40 mm and dwells at 13.9 - 14.2 s, so the through-tool jet stands free above the part.
 - The demo adds one fan emitter at the tool while the spindle turns (20 % of the flow): the cutter's 5 m/s surface is
   beyond what the grid resolves, so the spray it throws at the walls is injected rather than simulated from contact.
 
@@ -219,6 +221,7 @@ Scene GLSL: see `engine/examples/coolant/model.js` (film in `material()`, liquid
 ```sh
 cd engine && npm start                         # http://localhost:5178/examples/coolant/preview.html
 #   ?view=hero|tool|wall|top  ?quality=draft|high|ultra  ?fluid=draft|high|ultra  ?solver=mpm|pbf  ?coolant=emulsion|oil
+#   ?from=<s>  start the simulation dry at that script time (render.mjs: FROM=<s>), e.g. from=11.8 for the M88 segment
 node fluid/bench.mjs                           # RTX: JSON line per preset, whole-frame GPU ms mean / p95 at 1920x1080
 node fluid/render.mjs                          # stills + mp4 into $OUT (GPU=1 on the RTX; SwiftShader otherwise)
 node fluid/test/coolant.test.mjs && node examples/coolant/machine.test.mjs && node fluid/fluid.test.mjs

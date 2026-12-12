@@ -1,0 +1,552 @@
+{
+ "schema": "stepsdf/1",
+ "model": "arm",
+ "displayName": "Synthetic 4-joint arm",
+ "source": {
+  "file": "synthetic",
+  "sha256": ""
+ },
+ "units": "mm",
+ "upAxis": "Z",
+ "bbox": {
+  "min": [
+   -70.0,
+   -70.0,
+   0.0
+  ],
+  "max": [
+   179.0,
+   70.0,
+   266.0
+  ]
+ },
+ "sections": {
+  "prims": {
+   "offset": 0,
+   "count": 14,
+   "stride": 80
+  },
+  "segs": {
+   "offset": 1120,
+   "count": 0,
+   "stride": 32
+  },
+  "bmap": {
+   "offset": 1120,
+   "count": 0,
+   "stride": 8
+  }
+ },
+ "materials": [
+  {
+   "id": 0,
+   "name": "gray-paint",
+   "baseColor": "#9a9c9e",
+   "metalness": 0.0,
+   "roughness": 0.45,
+   "clearcoat": 0.3,
+   "noise": 0.0,
+   "transmission": 0.0
+  },
+  {
+   "id": 1,
+   "name": "orange-paint",
+   "baseColor": "#e8590c",
+   "metalness": 0.0,
+   "roughness": 0.38,
+   "clearcoat": 0.5,
+   "noise": 0.0,
+   "transmission": 0.0
+  },
+  {
+   "id": 2,
+   "name": "machined-steel",
+   "baseColor": "#c9cbcd",
+   "metalness": 1.0,
+   "roughness": 0.22,
+   "clearcoat": 0.0,
+   "noise": 0.05,
+   "transmission": 0.0
+  },
+  {
+   "id": 3,
+   "name": "dark-gray-paint",
+   "baseColor": "#45484c",
+   "metalness": 0.0,
+   "roughness": 0.5,
+   "clearcoat": 0.2,
+   "noise": 0.0,
+   "transmission": 0.0
+  }
+ ],
+ "groups": [
+  {
+   "id": 0,
+   "name": "base",
+   "parent": -1,
+   "axis": {
+    "type": "fixed"
+   }
+  },
+  {
+   "id": 1,
+   "name": "J1",
+   "parent": 0,
+   "axis": {
+    "type": "rotary",
+    "origin": [
+     0,
+     0,
+     12
+    ],
+    "dir": [
+     0,
+     0,
+     1
+    ],
+    "range": [
+     -170,
+     170
+    ],
+    "home": 0,
+    "label": "Turret J1"
+   }
+  },
+  {
+   "id": 2,
+   "name": "J2",
+   "parent": 1,
+   "axis": {
+    "type": "rotary",
+    "origin": [
+     0,
+     0,
+     82
+    ],
+    "dir": [
+     0,
+     1,
+     0
+    ],
+    "range": [
+     -60,
+     90
+    ],
+    "home": 0,
+    "label": "Shoulder J2"
+   }
+  },
+  {
+   "id": 3,
+   "name": "J3",
+   "parent": 2,
+   "axis": {
+    "type": "rotary",
+    "origin": [
+     0,
+     0,
+     242
+    ],
+    "dir": [
+     0,
+     1,
+     0
+    ],
+    "range": [
+     -120,
+     120
+    ],
+    "home": 0,
+    "label": "Elbow J3"
+   }
+  },
+  {
+   "id": 4,
+   "name": "J4",
+   "parent": 3,
+   "axis": {
+    "type": "rotary",
+    "origin": [
+     135,
+     0,
+     242
+    ],
+    "dir": [
+     1,
+     0,
+     0
+    ],
+    "range": [
+     -360,
+     360
+    ],
+    "home": 0,
+    "label": "Wrist J4"
+   }
+  }
+ ],
+ "shapes": [
+  {
+   "id": 0,
+   "kind": "exact",
+   "aabb": [
+    [
+     -70.0,
+     -70.0,
+     -12.0
+    ],
+    [
+     70.0,
+     70.0,
+     30.0
+    ]
+   ],
+   "prims": [
+    0,
+    2
+   ],
+   "stats": {
+    "name": "base",
+    "prims": 2,
+    "subtract": 0,
+    "segs": 0
+   }
+  },
+  {
+   "id": 1,
+   "kind": "exact",
+   "aabb": [
+    [
+     -42.0,
+     -42.0,
+     -20.0
+    ],
+    [
+     42.0,
+     42.0,
+     94.0
+    ]
+   ],
+   "prims": [
+    2,
+    3
+   ],
+   "stats": {
+    "name": "turret",
+    "prims": 3,
+    "subtract": 0,
+    "segs": 0
+   }
+  },
+  {
+   "id": 2,
+   "kind": "exact",
+   "aabb": [
+    [
+     -22.0,
+     -24.0,
+     -22.0
+    ],
+    [
+     22.0,
+     24.0,
+     179.0
+    ]
+   ],
+   "prims": [
+    5,
+    3
+   ],
+   "stats": {
+    "name": "upper-arm",
+    "prims": 3,
+    "subtract": 0,
+    "segs": 0
+   }
+  },
+  {
+   "id": 3,
+   "kind": "exact",
+   "aabb": [
+    [
+     -17.0,
+     -18.0,
+     -17.0
+    ],
+    [
+     143.0,
+     18.0,
+     17.0
+    ]
+   ],
+   "prims": [
+    8,
+    3
+   ],
+   "stats": {
+    "name": "forearm",
+    "prims": 3,
+    "subtract": 0,
+    "segs": 0
+   }
+  },
+  {
+   "id": 4,
+   "kind": "exact",
+   "aabb": [
+    [
+     8.0,
+     -13.0,
+     -24.0
+    ],
+    [
+     44.0,
+     13.0,
+     24.0
+    ]
+   ],
+   "prims": [
+    11,
+    3
+   ],
+   "stats": {
+    "name": "wrist-tool",
+    "prims": 3,
+    "subtract": 0,
+    "segs": 0
+   }
+  }
+ ],
+ "instances": [
+  {
+   "id": 0,
+   "name": "base",
+   "path": "/arm/base",
+   "shape": 0,
+   "group": 0,
+   "material": 3,
+   "xf": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    12.0
+   ],
+   "aabb": [
+    [
+     -70.0,
+     -70.0,
+     0.0
+    ],
+    [
+     70.0,
+     70.0,
+     42.0
+    ]
+   ],
+   "aabbLocal": [
+    [
+     -70.0,
+     -70.0,
+     0.0
+    ],
+    [
+     70.0,
+     70.0,
+     42.0
+    ]
+   ]
+  },
+  {
+   "id": 1,
+   "name": "turret",
+   "path": "/arm/turret",
+   "shape": 1,
+   "group": 1,
+   "material": 1,
+   "xf": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    32.0
+   ],
+   "aabb": [
+    [
+     -42.0,
+     -42.0,
+     12.0
+    ],
+    [
+     42.0,
+     42.0,
+     126.0
+    ]
+   ],
+   "aabbLocal": [
+    [
+     -42.0,
+     -42.0,
+     12.0
+    ],
+    [
+     42.0,
+     42.0,
+     126.0
+    ]
+   ]
+  },
+  {
+   "id": 2,
+   "name": "upper-arm",
+   "path": "/arm/upper-arm",
+   "shape": 2,
+   "group": 2,
+   "material": 0,
+   "xf": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    82.0
+   ],
+   "aabb": [
+    [
+     -22.0,
+     -24.0,
+     60.0
+    ],
+    [
+     22.0,
+     24.0,
+     261.0
+    ]
+   ],
+   "aabbLocal": [
+    [
+     -22.0,
+     -24.0,
+     60.0
+    ],
+    [
+     22.0,
+     24.0,
+     261.0
+    ]
+   ]
+  },
+  {
+   "id": 3,
+   "name": "forearm",
+   "path": "/arm/forearm",
+   "shape": 3,
+   "group": 3,
+   "material": 1,
+   "xf": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    242.0
+   ],
+   "aabb": [
+    [
+     -17.0,
+     -18.0,
+     225.0
+    ],
+    [
+     143.0,
+     18.0,
+     259.0
+    ]
+   ],
+   "aabbLocal": [
+    [
+     -17.0,
+     -18.0,
+     225.0
+    ],
+    [
+     143.0,
+     18.0,
+     259.0
+    ]
+   ]
+  },
+  {
+   "id": 4,
+   "name": "wrist-tool",
+   "path": "/arm/wrist-tool",
+   "shape": 4,
+   "group": 4,
+   "material": 2,
+   "xf": [
+    1.0,
+    0.0,
+    0.0,
+    135.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    242.0
+   ],
+   "aabb": [
+    [
+     143.0,
+     -13.0,
+     218.0
+    ],
+    [
+     179.0,
+     13.0,
+     266.0
+    ]
+   ],
+   "aabbLocal": [
+    [
+     143.0,
+     -13.0,
+     218.0
+    ],
+    [
+     179.0,
+     13.0,
+     266.0
+    ]
+   ]
+  }
+ ]
+}

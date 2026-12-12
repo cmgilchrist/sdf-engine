@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>STEP·SDF Viewer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./src/ui.css">
+  <script type="importmap">
+  { "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="view" tabindex="0" aria-label="3D view"></canvas>
+  <div id="marker" class="marker" hidden></div>
+
+  <header class="panel bar top-left ui">
+    <div class="brand"><span class="logo">STEP<i>·</i>SDF</span><span class="sub">raymarched</span></div>
+    <label class="field">
+      <span class="lbl">Model</span>
+      <select id="model" aria-label="Model"></select>
+    </label>
+    <div id="title" class="title"></div>
+  </header>
+
+  <nav class="panel bar top-right ui" aria-label="Views">
+    <div class="seg" id="views">
+      <button data-view="iso-front-left" title="Isometric (1)">Iso</button>
+      <button data-view="front" title="Front (2)">Front</button>
+      <button data-view="side" title="Side (3)">Side</button>
+      <button data-view="top" title="Top (4)">Top</button>
+      <button data-view="detail" title="Detail (5)">Detail</button>
+      <button data-view="fit" title="Fit (F)">Fit</button>
+    </div>
+    <span class="sep"></span>
+    <button id="shot" class="icon" title="Screenshot (S)" aria-label="Screenshot">
+      <svg viewBox="0 0 24 24"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+    </button>
+    <button id="hide" class="icon" title="Hide UI (H)" aria-label="Hide UI">
+      <svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>
+    </button>
+  </nav>
+
+  <aside id="axesPanel" class="panel side ui" hidden>
+    <div class="phead">
+      <span class="lbl">Joints</span>
+      <button id="animate" class="toggle" title="Auto joint demo (A)">Auto demo</button>
+      <button id="enclosure" class="toggle" title="Show enclosure (E)" hidden>Enclosure</button>
+    </div>
+    <div id="axes"></div>
+    <button id="homeAll" class="ghost wide">Home all</button>
+  </aside>
+
+  <section id="pick" class="panel card ui" hidden>
+    <div class="row between">
+      <span class="lbl">Part</span>
+      <span id="pickKind" class="badge"></span>
+    </div>
+    <div id="pickName" class="pname"></div>
+    <div id="pickPath" class="ppath"></div>
+    <dl>
+      <dt>Group</dt><dd id="pickGroup"></dd>
+      <dt>Material</dt><dd><span id="pickSwatch" class="swatch"></span><span id="pickMat"></span></dd>
+      <dt>Size</dt><dd id="pickDims" class="mono"></dd>
+    </dl>
+  </section>
+
+  <footer class="panel bar bottom-left ui">
+    <label class="field">
+      <span class="lbl">Quality</span>
+      <select id="quality">
+        <option value="draft">Draft</option>
+        <option value="balanced" selected>Balanced</option>
+        <option value="high">High</option>
+      </select>
+    </label>
+    <label class="check" title="Lower render scale while moving"><input id="adaptive" type="checkbox" checked><span>Adaptive</span></label>
+    <span class="sep"></span>
+    <span class="stat"><span class="lbl">Accum</span><b id="accum" class="mono">–</b></span>
+    <span class="stat"><span class="lbl">Scale</span><b id="scale" class="mono">–</b></span>
+    <span class="stat"><span class="lbl">FPS</span><b id="fps" class="mono">–</b></span>
+    <span class="sep"></span>
+    <span id="stats" class="stats mono"></span>
+  </footer>
+
+  <div class="hint ui">Drag orbit · Right-drag pan · Wheel zoom · Double-click focus · <kbd>F</kbd> fit <kbd>1</kbd>–<kbd>5</kbd> views <kbd>A</kbd> animate <kbd>S</kbd> shot <kbd>H</kbd> UI</div>
+
+  <div id="loading" class="overlay" hidden>
+    <div class="panel box">
+      <div class="lbl" id="loadingLabel">Loading</div>
+      <div class="progress"><div id="progress"></div></div>
+    </div>
+  </div>
+  <div id="error" class="overlay" hidden>
+    <div class="panel box err">
+      <div class="lbl">Unavailable</div>
+      <div id="errorMsg" class="msg"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>

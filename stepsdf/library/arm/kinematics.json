@@ -1,0 +1,147 @@
+{
+ "schema": "stepsdf-kinematics/1",
+ "model": "arm",
+ "links": [
+  {
+   "name": "base",
+   "parent": null,
+   "instances": [
+    0
+   ]
+  },
+  {
+   "name": "J1",
+   "parent": "base",
+   "instances": [
+    1
+   ]
+  },
+  {
+   "name": "J2",
+   "parent": "J1",
+   "instances": [
+    2
+   ]
+  },
+  {
+   "name": "J3",
+   "parent": "J2",
+   "instances": [
+    3
+   ]
+  },
+  {
+   "name": "J4",
+   "parent": "J3",
+   "instances": [
+    4
+   ]
+  }
+ ],
+ "joints": [
+  {
+   "name": "J1",
+   "type": "revolute",
+   "parent": "base",
+   "child": "J1",
+   "origin": [
+    0,
+    0,
+    12
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "limit": {
+    "lower": -170,
+    "upper": 170
+   },
+   "home": 0,
+   "label": "Turret J1",
+   "fit": {
+    "method": "synthetic (exact by construction)",
+    "residual": 0.0
+   }
+  },
+  {
+   "name": "J2",
+   "type": "revolute",
+   "parent": "J1",
+   "child": "J2",
+   "origin": [
+    0,
+    0,
+    82
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "limit": {
+    "lower": -60,
+    "upper": 90
+   },
+   "home": 0,
+   "label": "Shoulder J2",
+   "fit": {
+    "method": "synthetic (exact by construction)",
+    "residual": 0.0
+   }
+  },
+  {
+   "name": "J3",
+   "type": "revolute",
+   "parent": "J2",
+   "child": "J3",
+   "origin": [
+    0,
+    0,
+    242
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "limit": {
+    "lower": -120,
+    "upper": 120
+   },
+   "home": 0,
+   "label": "Elbow J3",
+   "fit": {
+    "method": "synthetic (exact by construction)",
+    "residual": 0.0
+   }
+  },
+  {
+   "name": "J4",
+   "type": "continuous",
+   "parent": "J3",
+   "child": "J4",
+   "origin": [
+    135,
+    0,
+    242
+   ],
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "limit": {
+    "lower": -360,
+    "upper": 360
+   },
+   "home": 0,
+   "label": "Wrist J4",
+   "fit": {
+    "method": "synthetic (exact by construction)",
+    "residual": 0.0
+   }
+  }
+ ]
+}

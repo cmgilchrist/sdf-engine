@@ -1,0 +1,10 @@
+node_modules/
+.chrome-lab-profile/
+probe/
+shots/smoke-*
+**/shots/smoke-*
+*.log
+__pycache__/
+*.pyc
+work/
+.DS_Store

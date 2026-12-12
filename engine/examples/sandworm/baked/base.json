@@ -1,0 +1,274 @@
+{
+  "what": "sandworm base (plinth slab + ten hoodoos = baseAll in sculpture()), signed distance, his frame",
+  "frame": "his mm (Z up): p_his = vec3(p.x, -p.z, p.y) * 1000 of the engine (Y-up metres)",
+  "origin": [
+    -113.6,
+    -113.6,
+    -1.6
+  ],
+  "voxel": 0.8,
+  "size": [
+    285,
+    285,
+    98
+  ],
+  "format": "r16f",
+  "band": 10,
+  "refine": 1.5,
+  "margin": 1.6,
+  "err": 0.299,
+  "layout": "voxel (i,j,k) centre = origin + voxel*(i,j,k); index = i + nx*(j + ny*k) (x fastest, then y, then z); little-endian IEEE half",
+  "file": "base.r16f.bin",
+  "bytes": 15920100,
+  "valid": "build >= 5.6 (kPlinth = spire k = 1, sGround = 1); independent of height/lean/headTilt/mawOpen/spineCount/roughness/palette; not for the long worm (gLong)",
+  "params": {
+    "height": 180,
+    "lean": 5,
+    "headTilt": 90,
+    "mawOpen": 0.78,
+    "spineCount": 104,
+    "roughness": 1,
+    "build": 6,
+    "palette": 0,
+    "lightAz": -15,
+    "lightEl": 58,
+    "lod": 0,
+    "swallow": 0,
+    "preyKind": 0,
+    "wormLength": 0,
+    "wave": 0,
+    "surfacing": 0,
+    "breathe": 0,
+    "breatheRate": 10,
+    "breatheDepth": 0.04
+  },
+  "stats": {
+    "bakeSec": 4.3,
+    "totalSec": 18.4,
+    "checkSec": 2.9,
+    "timingSwiftShader": {
+      "exactUsPerEval": 0.196,
+      "bakedUsPerEval": 0.205
+    },
+    "samples": 45000,
+    "gpuVsJsMaxAbs": 0.000029,
+    "offSurface": {
+      "note": "|baked| >= refine, baked - clamp(exact)",
+      "n": 22103,
+      "maxOver": 0.2984,
+      "maxUnder": -0.3863,
+      "meanAbs": 0.0149,
+      "p99Abs": 0.1728
+    },
+    "nearSurface": {
+      "note": "|exact| < 1 mm",
+      "n": 9274,
+      "maxAbs": 0.5045,
+      "p99Abs": 0.1672,
+      "meanAbs": 0.0193,
+      "flaggedExact": 9274,
+      "missedRefine": 0
+    },
+    "cropBox": {
+      "note": "points in the crop box: min(baked, 8) > min(exact, 8) + 0.05",
+      "n": 5000,
+      "bad": 51,
+      "worst": [
+        [
+          0.224,
+          6.163,
+          6.387,
+          [
+            14.65,
+            -64.25,
+            19.19
+          ]
+        ],
+        [
+          0.222,
+          -3.956,
+          -3.735,
+          [
+            -50.59,
+            -54.1,
+            3.03
+          ]
+        ],
+        [
+          0.218,
+          -2.837,
+          -2.619,
+          [
+            -39.34,
+            0.88,
+            2.84
+          ]
+        ],
+        [
+          0.213,
+          1.314,
+          1.527,
+          [
+            63.39,
+            24.23,
+            10.05
+          ]
+        ],
+        [
+          0.203,
+          -2.807,
+          -2.604,
+          [
+            20.6,
+            74.42,
+            2.81
+          ]
+        ],
+        [
+          0.192,
+          3.471,
+          3.663,
+          [
+            90.65,
+            21.4,
+            13.89
+          ]
+        ]
+      ]
+    },
+    "lipschitz": {
+      "max": 1.991,
+      "p999": 1.25,
+      "p99": 1.0625
+    },
+    "worst": [
+      [
+        -0.505,
+        -0.237,
+        -0.741,
+        [
+          -70.68,
+          -41.44,
+          15.65
+        ]
+      ],
+      [
+        -0.438,
+        1.776,
+        1.338,
+        [
+          76.72,
+          -33.26,
+          21.79
+        ]
+      ],
+      [
+        -0.393,
+        0.217,
+        -0.176,
+        [
+          62.88,
+          -34.5,
+          17.18
+        ]
+      ],
+      [
+        -0.386,
+        5.159,
+        4.773,
+        [
+          35.01,
+          81.88,
+          28.32
+        ]
+      ],
+      [
+        -0.374,
+        1.025,
+        0.65,
+        [
+          -80.83,
+          6.84,
+          31.69
+        ]
+      ],
+      [
+        -0.356,
+        1.84,
+        1.484,
+        [
+          63.85,
+          29.33,
+          13.68
+        ]
+      ],
+      [
+        -0.356,
+        1.045,
+        0.689,
+        [
+          26.66,
+          -80.78,
+          11.74
+        ]
+      ],
+      [
+        -0.353,
+        8.443,
+        8.09,
+        [
+          69.49,
+          65.07,
+          46.73
+        ]
+      ],
+      [
+        -0.348,
+        1.242,
+        0.894,
+        [
+          -32.4,
+          75.46,
+          9.74
+        ]
+      ],
+      [
+        -0.336,
+        6.744,
+        6.408,
+        [
+          -64.71,
+          17.18,
+          23.55
+        ]
+      ],
+      [
+        -0.335,
+        3.047,
+        2.712,
+        [
+          43.82,
+          -82.08,
+          11.69
+        ]
+      ],
+      [
+        -0.332,
+        0.804,
+        0.472,
+        [
+          -46,
+          81.96,
+          29.68
+        ]
+      ]
+    ],
+    "topFaceVoxelsBelowBand": 0,
+    "lipschitzMaxAt": [
+      54.8,
+      -95.6,
+      11.6
+    ],
+    "minStored": -6.265
+  }
+}

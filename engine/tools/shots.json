@@ -1,0 +1,42 @@
+[
+ {
+  "page": "creature",
+  "name": "follow",
+  "dir": "examples/creature",
+  "view": "follow",
+  "t": 6,
+  "spp": 4
+ },
+ {
+  "page": "creature",
+  "name": "wide",
+  "dir": "examples/creature",
+  "view": "wide",
+  "t": 6,
+  "spp": 4
+ },
+ {
+  "page": "primitives",
+  "name": "library",
+  "dir": "examples/primitives",
+  "view": "library",
+  "t": 0,
+  "spp": 4
+ },
+ {
+  "page": "sandworm",
+  "name": "sandworm-turntable",
+  "dir": "examples/sandworm",
+  "view": "turntable",
+  "t": 0,
+  "spp": 2
+ },
+ {
+  "page": "chase",
+  "name": "chase-director",
+  "dir": "examples/chase",
+  "view": "director",
+  "t": 9,
+  "spp": 2
+ }
+]

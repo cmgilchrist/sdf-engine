@@ -1,0 +1,33 @@
+{
+ "schema": "stepsdf/1",
+ "model": "mini-machine",
+ "synthetic": true,
+ "counts": {
+  "shapes": 13,
+  "instances": 25,
+  "groups": 4,
+  "materials": 9,
+  "prims": 24,
+  "segs": 46,
+  "bmapCells": 720,
+  "bricks": 400
+ },
+ "grid": {
+  "h": 1.0,
+  "band": 4.0,
+  "atlasDims": [
+   288,
+   288,
+   9
+  ],
+  "atlasBytes": 746496
+ },
+ "accuracy": {
+  "gridDecodeVsAnalytic": {
+   "points": 8000,
+   "maxAbs": 0.389168800569327,
+   "rms": 0.030287731243150224
+  }
+ },
+ "sdfBinBytes": 755648
+}

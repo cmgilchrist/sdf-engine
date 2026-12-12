@@ -37,7 +37,8 @@ if (bench) {
 }
 
 const machine = createMachine();
-let fluid = null, link = null, coolant = null, simFrames = 0, headVel = [0, 0, 0];
+// ?from=<s>: the simulation starts dry at that script time (quick looks at late segments without replaying the script)
+let fluid = null, link = null, coolant = null, simFrames = Math.max(0, Math.round((+Q.get('from') || 0) * 60)), headVel = [0, 0, 0];
 
 let unsupported = null;
 function init(sr, renderer) {

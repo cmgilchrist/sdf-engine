@@ -6,7 +6,7 @@
 //      VIEWS (hero,tool), T0 / SECONDS (clip start and length in script seconds, 1.5 / 8), FPS (30), STILLS (script times,
 //      "4,9,14"), QUALITY (high), FLUID (simulation preset, default = QUALITY), SOLVER (mpm), COOLANT (emulsion),
 //      GPU=1 (real GPU: ANGLE vulkan on Windows / gl elsewhere, env ANGLE overrides; default SwiftShader), HEADED=1, CHROME,
-//      VIDEO=0 (stills only), KEEP=1 (keep the frame PNGs).
+//      VIDEO=0 (stills only), KEEP=1 (keep the frame PNGs), FROM (start the simulation dry at this script time: quick looks).
 import { chromium } from 'playwright-core';
 import { spawnSync } from 'child_process';
 import fs from 'fs';
@@ -34,7 +34,7 @@ for (const view of views) {
   const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   page.on('pageerror', (e) => console.error('page error:', String(e)));
   page.on('console', (m) => { if (m.type() === 'error') console.error('page:', m.text().slice(0, 2000)); });
-  const q = `shot=${view}&t=0&w=${W}&h=${H}&spp=1&quality=${quality}&fluid=${env.FLUID || quality}&solver=${env.SOLVER || 'mpm'}&coolant=${env.COOLANT || 'emulsion'}`;
+  const q = `shot=${view}&t=0&w=${W}&h=${H}&spp=1&quality=${quality}&fluid=${env.FLUID || quality}&solver=${env.SOLVER || 'mpm'}&coolant=${env.COOLANT || 'emulsion'}${env.FROM ? `&from=${+env.FROM}` : ''}`;
   await page.goto(`http://localhost:${port}/examples/coolant/preview.html?${q}`, { waitUntil: 'commit', timeout: 120000 });
   await page.waitForFunction('window.__labReady === true', null, { timeout: 1800000 });
   // frame times: the clip's frames plus the stills, in time order (the simulation only runs forward)

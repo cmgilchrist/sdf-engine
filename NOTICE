@@ -155,3 +155,26 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+Poly Haven textures (engine/matlayer/assets)
+--------------------------------------------------------------------------------
+The PBR texture sets under engine/matlayer/assets/ are derived from assets
+published by Poly Haven (https://polyhaven.com) under the CC0 1.0 Universal
+public-domain dedication (https://creativecommons.org/publicdomain/zero/1.0/).
+The 1k maps were re-encoded as JPEG and packed (colour, OpenGL normal,
+AO/roughness/metalness, height). Attribution is not required by CC0; it is
+given here as a courtesy.
+
+- Metal Plate 02 (cast_iron) by Rob Tuytel
+  https://polyhaven.com/a/metal_plate_02
+- Blue Metal Plate (painted_metal) by Rob Tuytel
+  https://polyhaven.com/a/blue_metal_plate
+- Corrugated Iron 02 (corrugated_steel) by Jenelle van Heerden, Sergej Majboroda
+  https://polyhaven.com/a/corrugated_iron_02
+- Concrete Floor Worn 001 (concrete) by Dimitrios Savva, Rico Cilliers
+  https://polyhaven.com/a/concrete_floor_worn_001
+- Dense Sand (sand) by Dimitrios Savva
+  https://polyhaven.com/a/dense_sand
+- Rubber Tiles (rubber) by Amal Kumar
+  https://polyhaven.com/a/rubber_tiles

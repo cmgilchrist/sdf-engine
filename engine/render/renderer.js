@@ -48,6 +48,9 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
   const sc = sm.scene;
   let quality = normalizeSceneQuality(opts.quality ?? sc.quality);
   let targetFps = opts.targetFps ?? 60;
+  // Off unless a compositor (Gaussian splats) asks. When false, depthExport() returns null and
+  // nothing else in this function changes: no targets, no passes, existing scenes stay pixel-identical.
+  const depthExportOn = !!opts.depthExport;
   const stillDelayMs = opts.stillDelayMs ?? 180;
   const stillBudgetMs = opts.stillBudgetMs ?? 45;   // max GPU time per interactive still frame before a sample is split into strips
   // GPU time a moving frame's accumulation pass may take: 85% of the frame (TAA resolve, display pass, compositing and UI
@@ -924,6 +927,25 @@ export function createSceneRenderer(THREE, renderer, model, opts = {}) {
     // null, or the program compiling right now: { quality, seconds } (queued ones follow, one at a time)
     get compiling() { return compileActive ? { quality: compileActive.q, seconds: (performance.now() - compileActive.t0) / 1000, queued: compileQueue.slice() } : null; },
     get compileMs() { return { ...compileMs }; },
+    // Linear colour (attachment 0) and primary hit distance (attachment 1, metres along the ray; >= ~3e4 is a miss)
+    // of the buffer currently on screen. Null when opts.depthExport is not set.
+    depthExport() {
+      if (!depthExportOn) return null;
+      const hist = showHist && histValid;
+      const rt = hist ? hRead : rtRead;
+      const color = rt.textures?.[0] || rt.texture || null;
+      const depth = rt.textures?.[1] || null;
+      if (!color || !depth) return null;
+      const ds = hist ? 1 : readScale;
+      return {
+        color, depth,
+        viewW: Math.max(1, Math.round(fullSize.x * ds)),
+        viewH: Math.max(1, Math.round(fullSize.y * ds)),
+        fullW: fullSize.x, fullH: fullSize.y,
+        tonemap: dispUniforms.uTonemap.value,
+        exposure: uniforms.uExposure.value,
+      };
+    },
   };
   return sr;
 }

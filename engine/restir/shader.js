@@ -14,8 +14,9 @@ import { SHADING_HELPERS_GLSL, HIT_STATE_GLSL } from '../render/shaders/shading.
 import { detectSceneFeatures, sceneExtraUniformDeclarations, SCENE_TAA_FRAGMENT, SCENE_DISPLAY_FRAGMENT } from '../render/shader.js';
 import { RESTIR_UTIL_GLSL, RESTIR_LIGHTS_GLSL } from './shaders/common.glsl.js';
 import { GBUFFER_GLSL } from './shaders/gbuffer.glsl.js';
-import { RIS_GLSL, SPATIAL_GLSL } from './shaders/reservoir.glsl.js';
+import { RIS_GLSL, SPATIAL_GLSL, RESOLVE_GLSL } from './shaders/reservoir.glsl.js';
 import { TEMPORAL_FRAGMENT, ATROUS_FRAGMENT, COMPOSE_FRAGMENT } from './shaders/denoise.glsl.js';
+import { BLOOM_DOWN_FRAGMENT, BLOOM_BLUR_FRAGMENT, BLOOM_ADD_FRAGMENT } from './shaders/bloom.glsl.js';
 
 const VERSION = '#version 300 es\n';
 export const RESTIR_VERTEX_SHADER = VERSION + VERTEX_SHADER;
@@ -66,12 +67,13 @@ function sceneHead(sm, defines) {
   ].join('\n');
 }
 
-// kind: 'gbuffer' | 'ris' | 'spatial' (defines: RESTIR_AREA, RESTIR_UNBIASED, RESTIR_INIT_VIS, RESTIR_PLAIN, ENGINE_AO_TAPS)
+// kind: 'gbuffer' | 'ris' | 'spatial' | 'resolve' (half-resolution lighting -> full-resolution illumination) (defines: RESTIR_AREA, RESTIR_UNBIASED, RESTIR_INIT_VIS, RESTIR_PLAIN, ENGINE_AO_TAPS)
 export function buildRestirSceneFragment(sm, kind, defines = {}) {
   const head = sceneHead(sm, defines);
   if (kind === 'gbuffer') return head + GBUFFER_GLSL;
   if (kind === 'ris') return head + RESTIR_LIGHTS_GLSL + RIS_GLSL;
   if (kind === 'spatial') return head + RESTIR_LIGHTS_GLSL + SPATIAL_GLSL;
+  if (kind === 'resolve') return head + RESTIR_LIGHTS_GLSL + RESOLVE_GLSL;
   throw new Error(`restir: unknown scene pass "${kind}"`);
 }
 
@@ -81,3 +83,6 @@ export const restirAtrousFragment = (radius = 1) => withDefines(ATROUS_FRAGMENT,
 export const restirComposeFragment = () => withDefines(COMPOSE_FRAGMENT);
 export const restirTaaFragment = () => VERSION + SCENE_TAA_FRAGMENT;
 export const restirDisplayFragment = () => VERSION + SCENE_DISPLAY_FRAGMENT;
+export const restirBloomDownFragment = () => VERSION + BLOOM_DOWN_FRAGMENT;
+export const restirBloomBlurFragment = () => VERSION + BLOOM_BLUR_FRAGMENT;
+export const restirBloomAddFragment = () => VERSION + BLOOM_ADD_FRAGMENT;

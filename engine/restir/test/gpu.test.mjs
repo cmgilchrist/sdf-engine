@@ -47,6 +47,11 @@ check(near(R['restir-unbiased'], 0.97, 1.03) && R['restir-unbiased'].relL1 < 0.0
 check(near(R['restir-biased-area'], 0.80, 1.03), 'ReSTIR biased stays within the documented energy loss', `ratio ${f(R['restir-biased-area']?.ratio)}, relL1 ${f(R['restir-biased-area']?.relL1)}`);
 check(near(R['restir-biased-cone'], 0.75, 1.10), 'cone soft shadows stay close to the area reference', `ratio ${f(R['restir-biased-cone']?.ratio)}, relL1 ${f(R['restir-biased-cone']?.relL1)}`);
 check(near(R['plain-cone'], 0.85, 1.10), 'plain sampling with cone shadows stays close to the area reference', `ratio ${f(R['plain-cone']?.ratio)}, relL1 ${f(R['plain-cone']?.relL1)}`);
-for (const k of ['live-draft', 'live-high', 'live-ultra', 'live-plain']) check(R[k]?.mean8 > 4 && R[k]?.nan === 0, `${k} produces a lit image`, `mean ${f(R[k]?.mean8, 1)} / 255`);
+const rel = (a, b) => (R[a] && R[b] ? R[a].mean / R[b].mean : NaN);
+check(Math.abs(rel('restir-half-cone', 'restir-biased-cone') - 1) < 0.04, 'half-resolution lighting (High default) keeps the energy of full-resolution lighting, cone', `mean ratio ${f(rel('restir-half-cone', 'restir-biased-cone'))}, vs reference ${f(R['restir-half-cone']?.ratio)}, relL1 ${f(R['restir-half-cone']?.relL1)}`);
+check(Math.abs(rel('restir-half-area', 'restir-biased-area') - 1) < 0.04 && near(R['restir-half-area'], 0.80, 1.03), 'half-resolution lighting keeps the energy of full-resolution lighting, area', `mean ratio ${f(rel('restir-half-area', 'restir-biased-area'))}, vs reference ${f(R['restir-half-area']?.ratio)}, relL1 ${f(R['restir-half-area']?.relL1)}`);
+check(Math.abs(rel('plain-half-cone', 'plain-cone') - 1) < 0.04, 'half-resolution plain sampling keeps the energy of full-resolution plain sampling', `mean ratio ${f(rel('plain-half-cone', 'plain-cone'))}`);
+check(R['live-toggle']?.glErr === 0, 'run-time lightScale / quality / mode / resize switches draw without GL errors', `lighting sizes ${(R['live-toggle']?.sizes || []).join(' ')}`);
+for (const k of ['live-draft', 'live-high', 'live-ultra', 'live-plain', 'live-toggle']) check(R[k]?.mean8 > 4 && R[k]?.nan === 0, `${k} produces a lit image`, `mean ${f(R[k]?.mean8, 1)} / 255`);
 if (process.env.JSON_OUT) fs.writeFileSync(path.resolve(process.env.JSON_OUT), JSON.stringify(res, null, 1));
 process.exitCode = fails ? 1 : 0;

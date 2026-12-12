@@ -70,6 +70,16 @@ const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return
   ok(s.candidates === 6 && s.scale === 1 && s.atrous === 6 && s.bias === 'unbiased' && !('unknown' in s), 'presets: later layers win, values are clamped, unknown keys ignored');
   ok(RESTIR_PRESETS.draft.candidates < RESTIR_PRESETS.high.candidates && RESTIR_PRESETS.high.candidates < RESTIR_PRESETS.ultra.candidates && RESTIR_PRESETS.draft.scale < 1, 'presets: draft < high < ultra cost');
   ok(Object.isFrozen(RESTIR_PRESETS.high), 'presets: frozen');
+  ok(RESTIR_PRESETS.high.lightScale === 0.5 && RESTIR_PRESETS.draft.lightScale === 0.5 && RESTIR_PRESETS.ultra.lightScale === 1
+    && RESTIR_PRESETS.ultra.shadowMinContribution === 0 && RESTIR_PRESETS.ultra.bias === 'unbiased' && RESTIR_PRESETS.ultra.shadows === 'area',
+    'presets: half-resolution lighting at draft / high, ultra stays the full-resolution unbiased reference');
+  const c = (o) => resolveRestirSettings('high', o);
+  ok(c({ lightScale: 0.3 }).lightScale === 0.5 && c({ lightScale: 0.75 }).lightScale === 1 && c({ lightScale: 2 }).lightScale === 1 && c({ lightScale: 'x' }).lightScale === 1,
+    'presets: lightScale snaps to 0.5 | 1');
+  ok(c({ shadowMinContribution: -1 }).shadowMinContribution === 0 && c({ shadowMinContribution: 0.01 }).shadowMinContribution === 0.01 && c({}).shadowMinContribution > 0,
+    'presets: shadowMinContribution is clamped to >= 0');
+  ok(RESTIR_PRESETS.draft.shadowSteps <= RESTIR_PRESETS.high.shadowSteps && RESTIR_PRESETS.high.shadowSteps < RESTIR_PRESETS.ultra.shadowSteps
+    && RESTIR_PRESETS.draft.atrous <= RESTIR_PRESETS.high.atrous && RESTIR_PRESETS.high.aoTaps === 3, 'presets: shadow / denoiser / AO budgets ordered');
 }
 
 // ---- program assembly

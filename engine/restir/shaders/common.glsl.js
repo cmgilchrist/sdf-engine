@@ -69,6 +69,15 @@ bool rsSurface(ivec2 px, out RsSurf s) {
 export const RESTIR_LIGHTS_GLSL = /* glsl */ `
 uniform sampler2D uLights;
 uniform int uLightCount;
+uniform sampler2D uG3;
+// Half-resolution lighting (preset lightScale 0.5): the reservoir passes run on a grid of uLightStep = 2 G-buffer
+// pixels; lighting pixel lp stands for G-buffer pixel lp * 2 + uLightOffset (rotated over the 2x2 block, 4-frame cycle).
+uniform int   uLightStep;              // 1 | 2
+uniform vec2  uLightOffset;            // this frame's pixel of the 2x2 block
+uniform float uShadowMinContribution;  // shadow rays of samples contributing less (exposed radiance) are skipped (0 = off)
+ivec2 rsLightPx(ivec2 lp) { return uLightStep > 1 ? min(lp * uLightStep + ivec2(uLightOffset), ivec2(uRes) - 1) : lp; }
+// scale from scene radiance to exposed radiance at G-buffer pixel px (fog transmittance * exposure)
+float rsExposure(ivec2 px) { return texelFetch(uG3, px, 0).w; }
 
 ivec2 rsLightTexel(int i) { return ivec2((i & 63) << 2, i >> 6); }
 
@@ -198,6 +207,9 @@ float rsShadow(vec3 p, vec3 n, float camT, vec3 l, float reach, float tanR) {
     if (proxyOn && sh.t >= uShadowProxyStart) h = mapShadow(q); else
 #endif
     h = map(q).x;
+    // nothing between here and the light can lower the result any more: the field is a distance bound, so the
+    // clearance over the remaining tmax - t stays above h - (tmax - t); lit (or settled penumbra) early out
+    if (0.9 * h - (tmax - sh.t) >= min(sh.ang, sh.w) * tmax) return engineShadowVis(sh);
     float vis = engineShadowStep(sh, h);
     if (vis >= 0.0) return vis;
   }

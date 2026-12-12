@@ -16,12 +16,15 @@
 //   rr.ready (all programs of the current configuration linked), rr.compile() (start compiling without drawing)
 //   rr.info { quality, mode, settings, internal: { w, h }, lights, frame, accumulated }
 //   rr.gpuMs (last frame's GPU time, timer queries; null without the extension), rr.passMs { gbuffer, ris, ... },
+//     (passTimers: one pass is timed per frame, round-robin; passMs = per-frame ms per pass name, gpuMs = their sum)
 //   rr.onGpuFrame = (ms) => {}                 called once per measured frame (bench)
 //   rr.view = 0..7                             debug view (0 final; see the compose pass)
 //   rr.readAccumulation() -> { w, h, data: Float32Array rgba }   linear HDR of the accumulated image (accumulate / reference)
 //   rr.sync() (blocks until the GPU finished: 1-pixel read-back), rr.dispose()
-// Frame: G-buffer -> RIS + temporal reuse -> spatial reuse + final visibility + shading -> temporal accumulation ->
-// a-trous iterations -> compose -> TAA resolve (engine's, at output resolution) -> display (engine's tonemap pass).
+// Frame: G-buffer -> RIS + temporal reuse -> spatial reuse + final visibility + shading (both at lightScale x the
+// internal resolution) -> resolve (lightScale 0.5: full-resolution re-shade of the reservoirs) -> temporal accumulation
+// -> a-trous iterations -> compose -> TAA resolve (engine's, at output resolution) -> bloom (optional) -> display
+// (engine's tonemap pass).
 import { normalizeSceneModel, normalizeSceneUniforms, SCENE_UNIFORM_SIZES } from '../render/shader.js';
 import { detectGpuInfo, createGpuTimers } from '../render/gpu.js';
 import { uniformsFromParams } from '../vendor/implicitjs/src/lib/implicitCad/model.js';
@@ -29,7 +32,7 @@ import { createLightTable } from './lights.js';
 import { resolveRestirSettings, normalizeRestirQuality, RESTIR_MODES } from './presets.js';
 import {
   RESTIR_VERTEX_SHADER, buildRestirSceneFragment, restirTemporalFragment, restirAtrousFragment, restirComposeFragment,
-  restirTaaFragment, restirDisplayFragment,
+  restirTaaFragment, restirDisplayFragment, restirBloomDownFragment, restirBloomBlurFragment, restirBloomAddFragment,
 } from './shader.js';
 
 function halton(i, b) {
@@ -73,6 +76,7 @@ export function createRestirRenderer(target, model, opts = {}) {
     uShadowProxyStart: Math.max(0, Number(sc.shadowProxyStart) || 0), uRestirDt: 0,
     uPrevCamPos: [0, 0, 5], uPrevCamRot: [1, 0, 0, 0, 1, 0, 0, 0, 1], uPrevTanHalfFov: 1, uPrevJitter: [0, 0],
     uSpecMinRough: opts.specMinRough ?? sceneCfg.specMinRough ?? 0.12,
+    uLightStep: 1, uLightOffset: [0, 0], uPrevLightOffset: [0, 0], uShadowMinContribution: 0,
   };
   const paramUniforms = uniformsFromParams(sm.definition.parameters, sm.definition.defaultParameterValues);
   for (const [k, u] of Object.entries(paramUniforms)) if (!(k in U)) U[k] = Array.isArray(u.value) ? u.value.slice() : u.value;
@@ -188,12 +192,19 @@ export function createRestirRenderer(target, model, opts = {}) {
     tacc: pair([F16, F16, F32, F16]),
     hist: pair([F16, F16]),
     at: pair([F16, F16]),
+    resv: makeTarget([F16, F16]),         // resolved illumination of half-resolution lighting (lightScale 0.5)
     comp: makeTarget([F16, F16], [true, false]),
     acc: pair([F32, F16], [true, false]),
     taa: pair([F16, F16], [true, false]),
+    bloom: pair([F16], [true]),          // quarter output resolution
+    bloomOut: makeTarget([F16], [true]),
   };
-  const internalTargets = [...T.gbuf, T.ris, ...T.spat, ...T.tacc, ...T.hist, ...T.at, T.comp, ...T.acc];
-  let fullW = 4, fullH = 4, iw = 4, ih = 4;
+  const internalTargets = [...T.gbuf, ...T.tacc, ...T.hist, ...T.at, T.resv, T.comp, ...T.acc];
+  const lightTargets = [T.ris, ...T.spat];   // lighting resolution: internal, or half of it (lightScale 0.5)
+  let fullW = 4, fullH = 4, iw = 4, ih = 4, lw = 4, lh = 4;
+  const lightStep = () => (S.lightScale <= 0.5 && mode !== 'reference' ? 2 : 1);
+  const LIGHT_OFFSETS = [[0, 0], [1, 1], [1, 0], [0, 1]];
+  let prevLightOffset = [0, 0];
 
   // ---- lights
   const table = createLightTable(opts.maxLights ?? sceneCfg.maxLights ?? 1024);
@@ -227,16 +238,29 @@ export function createRestirRenderer(target, model, opts = {}) {
   const tonemap = { v: (opts.tonemap ?? sc.tonemap) === 'neutral' ? 1 : 0 };
   if (opts.lights) setLights(opts.lights);
 
-  // ---- GPU timers: one query per frame, or one per pass (opts.passTimers) summed per frame
+  // ---- GPU timers: one query per frame. opts.passTimers: the query brackets ONE pass per frame, round-robin over the
+  // frame's passes (many queries per frame stall some drivers: seconds per frame on ANGLE/Vulkan); rr.passMs holds each
+  // pass name's per-frame cost (mean single invocation x invocations per frame), and onGpuFrame fires once per
+  // round-robin cycle with their sum (so a 'frame' of a per-pass bench is a cycle; use the plain mode for totals / p95)
   let gpuMs = null;
   const passMs = {};
   const passTimers = !!opts.passTimers;
   const frameAcc = new Map();   // frame -> { ms, left }
   const rr = {}, syncPx = new Uint8Array(4);
   const timers = createGpuTimers(gl, {
-    maxPending: passTimers ? 96 : 8,
+    maxPending: 8,
     onResult(meta, ms) {
-      if (meta.pass) passMs[meta.pass] = passMs[meta.pass] == null ? ms : passMs[meta.pass] + (ms - passMs[meta.pass]) * 0.2;
+      if (meta.pass) {
+        const st = passStat[meta.pass] || (passStat[meta.pass] = { sum: 0, n: 0 });
+        st.sum += ms; st.n++;
+        passMs[meta.pass] = (st.sum / st.n) * (meta.calls || 1);
+        if (meta.cycleEnd) {
+          let total = 0;
+          for (const k of Object.keys(passMs)) total += passMs[k];
+          gpuMs = total; rr.onGpuFrame?.(total, meta.frame);
+        }
+        return;
+      }
       const f = frameAcc.get(meta.frame);
       if (f) { f.ms += ms; f.got++; }
       // a frame is complete when all its queries reported; frames that lost one (disjoint) are dropped once a later
@@ -248,14 +272,18 @@ export function createRestirRenderer(target, model, opts = {}) {
     },
   });
   let curFrameAcc = null;
+  const passStat = {};
+  let passIdx = 0, passSlots = 1, passCalls = {}, passCallsPrev = {};
   function pass(name, p, tgt, vals, w, h) {
-    if (passTimers && curFrameAcc) { timers.begin({ pass: name, frame }); curFrameAcc.left++; }
+    const timed = passTimers && curFrameAcc && passIdx === frame % passSlots;
+    if (passTimers) { passIdx++; passCalls[name] = (passCalls[name] || 0) + 1; }
+    if (timed) timers.begin({ pass: name, frame, calls: passCallsPrev[name] || 1, cycleEnd: frame % passSlots === passSlots - 1 });
     gl.bindFramebuffer(gl.FRAMEBUFFER, tgt ? tgt.fbo : null);
     gl.viewport(0, 0, w, h);
     gl.useProgram(p.prog);
     setUniforms(p, vals);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (passTimers && curFrameAcc) timers.end();
+    if (timed) timers.end();
   }
 
   // ---- configuration -> programs
@@ -273,6 +301,8 @@ export function createRestirRenderer(target, model, opts = {}) {
       list.ris = program(`ris:${area}:${unbiased}:${S.initVis ? 1 : 0}`, () => buildRestirSceneFragment(sm, 'ris', S.initVis ? { ...du, RESTIR_INIT_VIS: 1 } : du));
       list.spatial = program(`spatial:${area}:${unbiased}`, () => buildRestirSceneFragment(sm, 'spatial', du));
     }
+    const half = lightStep() === 2;
+    if (half) list.resolve = program(`resolve:${area}`, () => buildRestirSceneFragment(sm, 'resolve', d));
     const denoise = !ref && !!S.denoise;
     if (denoise) {
       list.temporal = program('temporal', restirTemporalFragment);
@@ -283,7 +313,13 @@ export function createRestirRenderer(target, model, opts = {}) {
     const taa = !acc && !!S.taa;
     if (taa) list.taa = program('taa', restirTaaFragment);
     list.display = program('display', restirDisplayFragment);
-    return { ref, area, plain, denoise, acc, taa, list };
+    const bloom = S.bloom > 0 && view === 0;
+    if (bloom) {
+      list.bloomDown = program('bloomDown', restirBloomDownFragment);
+      list.bloomBlur = program('bloomBlur', restirBloomBlurFragment);
+      list.bloomAdd = program('bloomAdd', restirBloomAddFragment);
+    }
+    return { ref, area, plain, half, denoise, acc, taa, bloom, list };
   }
   const compile = () => { config(); };
   const isReady = () => Object.values(config().list).every(programDone);
@@ -298,7 +334,12 @@ export function createRestirRenderer(target, model, opts = {}) {
   function applySize() {
     const w = Math.max(1, Math.round(fullW * S.scale)), h = Math.max(1, Math.round(fullH * S.scale));
     if (w !== iw || h !== ih || T.comp.w !== w) { iw = w; ih = h; for (const t of internalTargets) sizeTarget(t, iw, ih); needReset = true; }
+    const ls = lightStep(), w2 = Math.ceil(iw / ls), h2 = Math.ceil(ih / ls);
+    if (w2 !== lw || h2 !== lh || T.ris.w !== w2) { lw = w2; lh = h2; for (const t of lightTargets) sizeTarget(t, lw, lh); needReset = true; }
     if (T.taa[0].w !== fullW || T.taa[0].h !== fullH) { for (const t of T.taa) sizeTarget(t, fullW, fullH); needReset = true; }
+    const bw = Math.max(1, Math.ceil(fullW / 4)), bh = Math.max(1, Math.ceil(fullH / 4));
+    for (const t of T.bloom) sizeTarget(t, bw, bh);
+    sizeTarget(T.bloomOut, fullW, fullH);
   }
   function refresh() { S = resolveRestirSettings(quality, sceneCfg, opts, overrides); applySize(); accN = 0; }
 
@@ -347,6 +388,7 @@ export function createRestirRenderer(target, model, opts = {}) {
     const cfg = config();
     if (!Object.values(cfg.list).every(programDone)) return false;
     const P = cfg.list;
+    if (T.ris.w !== Math.ceil(iw / lightStep())) applySize();   // a mode switch can change the lighting resolution
     timers.poll();
     if (lightsDirty) {
       gl.bindTexture(gl.TEXTURE_2D, lightTex);
@@ -369,12 +411,16 @@ export function createRestirRenderer(target, model, opts = {}) {
     U.uMaxSteps = Math.max(16, Math.min(S.steps, capSteps)); U.uShadowSteps = Math.max(8, Math.min(S.shadowSteps, capShadow));
     U.uStochastic = cfg.area ? 1 : 0;
     U.uRestirDt = lastTime == null ? 0 : U.iTime - lastTime;
+    const lightOffset = cfg.half ? LIGHT_OFFSETS[frame & 3] : [0, 0];
+    U.uLightStep = cfg.half ? 2 : 1; U.uLightOffset = lightOffset; U.uPrevLightOffset = prevLightOffset;
+    U.uShadowMinContribution = cfg.ref ? 0 : S.shadowMinContribution;
     if (reset) { prevCam.pos = U.uCamPos; prevCam.rot = U.uCamRot; prevCam.tan = U.uTanHalfFov; prevCam.jitter = jit; }
     U.uPrevCamPos = prevCam.pos; U.uPrevCamRot = prevCam.rot; U.uPrevTanHalfFov = prevCam.tan; U.uPrevJitter = prevCam.jitter;
     const meta = { frame };
     curFrameAcc = { ms: 0, left: passTimers ? 0 : 1, got: 0, closed: false };
     frameAcc.set(frame, curFrameAcc);
     if (!passTimers) timers.begin(meta);
+    passIdx = 0; passCalls = {};
     if (frameAcc.size > 64) frameAcc.delete(frameAcc.keys().next().value);
 
     // ---- G-buffer
@@ -383,28 +429,35 @@ export function createRestirRenderer(target, model, opts = {}) {
     const G = { uG0: g.tex[0], uG1: g.tex[1], uG2: g.tex[2], uG3: g.tex[3], uPG1: gp.tex[1], uPG2: gp.tex[2], uLights: lightTex, uLightCount: table.count };
     // ---- reservoirs
     let lit;
-    const radius = S.spatialRadius * (ih / 1080);
+    const radius = S.spatialRadius * (ih / 1080) / U.uLightStep;   // in lighting pixels
     if (cfg.plain) {
       lit = T.spat[si];
-      pass('light', P.spatial, lit, { ...G, uPlainSamples: cfg.ref ? S.refSamples : S.plainSamples, uPlainCandidates: cfg.ref ? S.refCandidates : 1, uFinal: 1, uSpatialSamples: 0, uSpatialRadius: 0, uIllumClamp: cfg.ref ? 1e6 : S.fireflyClamp }, iw, ih);
+      pass('light', P.spatial, lit, { ...G, uPlainSamples: cfg.ref ? S.refSamples : S.plainSamples, uPlainCandidates: cfg.ref ? S.refCandidates : 1, uFinal: 1, uSpatialSamples: 0, uSpatialRadius: 0, uIllumClamp: cfg.ref ? 1e6 : S.fireflyClamp }, lw, lh);
       finalRes = null;
     } else {
       const pr = finalRes || T.spat[si];   // (no history: any texture that is not this pass's target; never sampled)
       pass('ris', P.ris, T.ris, { ...G, uPRes0: pr.tex[0], uPRes1: pr.tex[1],
-        uCandidates: S.candidates, uMCap: S.mCap, uTemporal: S.temporal && finalRes && !reset ? 1 : 0 }, iw, ih);
+        uCandidates: S.candidates, uMCap: S.mCap, uTemporal: S.temporal && finalRes && !reset ? 1 : 0 }, lw, lh);
       let src = T.ris;
       const n = S.spatialSamples > 0 ? S.spatialPasses : 1;
       for (let k = 0; k < n; k++) {
         const dst = T.spat[si];
         pass(k === n - 1 ? 'spatial' : 'spatial0', P.spatial, dst, { ...G, uRes0: src.tex[0], uRes1: src.tex[1], uSpatialSamples: S.spatialSamples,
-          uSpatialRadius: Math.max(2, radius), uFinal: k === n - 1 ? 1 : 0, uPlainSamples: 1, uPlainCandidates: 1, uIllumClamp: accumulate ? 1e6 : S.fireflyClamp }, iw, ih);
+          uSpatialRadius: Math.max(2, radius), uFinal: k === n - 1 ? 1 : 0, uPlainSamples: 1, uPlainCandidates: 1, uIllumClamp: accumulate ? 1e6 : S.fireflyClamp }, lw, lh);
         src = dst; if (k < n - 1) si = 1 - si;
       }
       lit = src; finalRes = src;
     }
     si = 1 - si;
     // ---- denoiser
-    let dif = lit.tex[2], spc = lit.tex[3], aux = lit.tex[2];
+    let dif = lit.tex[2], spc = lit.tex[3];
+    if (cfg.half) {
+      // full-resolution illumination from the half-resolution reservoirs (re-shaded per pixel; 'plain': interpolated)
+      pass('resolve', P.resolve, T.resv, { ...G, uRes0: lit.tex[0], uRes1: lit.tex[1], uLDif: lit.tex[2], uLSpc: lit.tex[3],
+        uReshade: cfg.plain ? 0 : 1, uResolveTaps: S.resolveTaps, uIllumClamp: cfg.ref || accumulate ? 1e6 : S.fireflyClamp }, iw, ih);
+      dif = T.resv.tex[0]; spc = T.resv.tex[1];
+    }
+    let aux = dif;
     if (cfg.denoise) {
       const tc = T.tacc[ti], tp = T.tacc[1 - ti];
       pass('temporal', P.temporal, tc, { ...G, uDif: dif, uSpc: spc, uHDif: colorHist ? colorHist[0] : dif, uHSpc: colorHist ? colorHist[1] : spc,
@@ -439,12 +492,26 @@ export function createRestirRenderer(target, model, opts = {}) {
         ai2 = 1 - ai2; taaValid = true; shown = hw;
       } else taaValid = false;
     }
+    // ---- bloom: bright pass at quarter resolution, separable blur, added before the display pass's tonemap
+    if (cfg.bloom) {
+      const [b0, b1] = T.bloom;
+      const uvMax = [1 - 0.5 / shown.w, 1 - 0.5 / shown.h];
+      const step = Math.max(0.5, (S.bloomRadius * (fullH / 1080)) / 4 / 2.5);   // texels between taps (sigma = 2.5 taps)
+      pass('bloom', P.bloomDown, b0, { uSrc: shown.tex[0], uSrcTexel: [1 / shown.w, 1 / shown.h], uDstRes: [b0.w, b0.h], uUvMax: uvMax, uThreshold: S.bloomThreshold }, b0.w, b0.h);
+      pass('bloom', P.bloomBlur, b1, { uSrc: b0.tex[0], uDstRes: [b0.w, b0.h], uDir: [step / b0.w, 0] }, b0.w, b0.h);
+      pass('bloom', P.bloomBlur, b0, { uSrc: b1.tex[0], uDstRes: [b0.w, b0.h], uDir: [0, step / b0.h] }, b0.w, b0.h);
+      pass('bloom', P.bloomAdd, T.bloomOut, { uSrc: shown.tex[0], uGlow: b0.tex[0], uOutRes: [fullW, fullH], uUvMax: uvMax, uStrength: S.bloom }, fullW, fullH);
+      shown = T.bloomOut;
+    }
     pass('display', P.display, null, { uAccum: shown.tex[0], uUvScale: [1, 1], uUvMax: [1 - 0.5 / shown.w, 1 - 0.5 / shown.h], uOutRes: [fullW, fullH],
       uGrainSeed: cfg.acc ? 0 : grainSeed, uTonemap: tonemap.v }, fullW, fullH);
     if (!passTimers) timers.end();
+    else { if (passIdx !== passSlots) for (const k of Object.keys(passMs)) if (!passCalls[k]) { delete passMs[k]; delete passStat[k]; }
+      passSlots = Math.max(1, passIdx); passCallsPrev = passCalls; }
     curFrameAcc.closed = true; curFrameAcc = null;
     // ---- next frame
     prevCam.pos = U.uCamPos; prevCam.rot = U.uCamRot; prevCam.tan = U.uTanHalfFov; prevCam.jitter = jit; prevCam.valid = true;
+    prevLightOffset = lightOffset;
     lastTime = U.iTime; gi = 1 - gi; needReset = false; geomChanged = false; frame++;
     return true;
   }
@@ -464,13 +531,13 @@ export function createRestirRenderer(target, model, opts = {}) {
     reset() { needReset = true; },
     set(o = {}) { Object.assign(overrides, o); refresh(); return S; },
     setQuality(q) { quality = normalizeRestirQuality(q); refresh(); needReset = true; return quality; },
-    setMode(m) { if (RESTIR_MODES.includes(m) && m !== mode) { mode = m; accN = 0; needReset = true; } return mode; },
+    setMode(m) { if (RESTIR_MODES.includes(m) && m !== mode) { mode = m; applySize(); accN = 0; needReset = true; } return mode; },
     setTonemap(name) { tonemap.v = name === 'neutral' ? 1 : 0; },
     // wait for the GPU: a 1-pixel read-back (gl.finish() alone does not block in browsers)
     sync() { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPx); },
     dispose() {
       timers.dispose();
-      for (const t of [...internalTargets, ...T.taa]) { for (const x of t.tex) gl.deleteTexture(x); gl.deleteFramebuffer(t.fbo); }
+      for (const t of [...internalTargets, ...lightTargets, ...T.taa, ...T.bloom, T.bloomOut]) { for (const x of t.tex) gl.deleteTexture(x); gl.deleteFramebuffer(t.fbo); }
       for (const p of programs.values()) { gl.deleteProgram(p.prog); gl.deleteShader(p.fs); }
       if (vs) gl.deleteShader(vs);
       gl.deleteTexture(lightTex); gl.deleteBuffer(vbo); gl.deleteVertexArray(vao);
@@ -489,7 +556,7 @@ export function createRestirRenderer(target, model, opts = {}) {
     frame: { get: () => frame },
     accumulated: { get: () => accN },
     lightCount: { get: () => table.count },
-    info: { get: () => ({ quality, mode, settings: S, internal: { w: iw, h: ih }, output: { w: fullW, h: fullH }, lights: table.count, frame, accumulated: accN, gpu: gpuInfo.short }) },
+    info: { get: () => ({ quality, mode, settings: S, internal: { w: iw, h: ih }, lighting: { w: lw, h: lh }, output: { w: fullW, h: fullH }, lights: table.count, frame, accumulated: accN, gpu: gpuInfo.short }) },
   });
   const c = gl.canvas;
   resize(opts.width ?? c?.width ?? 4, opts.height ?? c?.height ?? 4);

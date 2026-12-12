@@ -7,7 +7,9 @@
 //    "means":[..],"timer":"query","gpu":"..","internal":"1920x1080","passMs":{..}|null}
 //   gpuMsMean = the smallest per-run mean; gpuMsP95 / fps / passMs are those of that run. A failed entry has "error"; exit code 1.
 // Env: W, H (viewport = render size, default 1920x1080), RUNS (3), PRESETS (high; comma list of draft,high,ultra),
-//      DEMOS (restir,plain: the page modes), LIGHTS (1024), FRAMES (300), WARM (60), PASSMS=1 (per-pass timers),
+//      DEMOS (restir,plain: the page modes), LIGHTS (1024), FRAMES (300), WARM (60), PASSMS=1 (per-pass timers: one pass is timed
+//      per frame, round-robin, so a timed 'frame' is a cycle of ~15 frames; FRAMES defaults to 24 cycles then, and
+//      gpuMsMean is the sum of the per-pass means: take totals and p95 from a run without PASSMS),
 //      OUT (directory: also writes bench.json there), EXTRA (extra query string, e.g. "scale=0.75&candidates=4"),
 //      HEADED=1 (visible window; recommended on Windows laptops), CHROME (executable; default: installed Google Chrome),
 //      PORT (existing server; otherwise the script starts its own), ANGLE (vulkan | d3d11 | gl | swiftshader; default vulkan
@@ -21,7 +23,7 @@ const env = process.env;
 const list = (v, d) => (v || d).split(',').map((s) => s.trim()).filter(Boolean);
 const W = +(env.W || 1920), H = +(env.H || 1080), RUNS = Math.max(1, +(env.RUNS || 3));
 const presets = list(env.PRESETS, 'high'), demos = list(env.DEMOS, 'restir,plain');
-const LIGHTS = +(env.LIGHTS || 1024), FRAMES = +(env.FRAMES || 300), WARM = +(env.WARM || 60);
+const LIGHTS = +(env.LIGHTS || 1024), FRAMES = +(env.FRAMES || (env.PASSMS === '1' ? 24 : 300)), WARM = +(env.WARM || 60);
 const extra = (env.EXTRA || '').replace(/^[?&]+/, '');
 // Vulkan on Windows: D3D11 (Chrome's default) compiles big SDF shaders for minutes, and gl picks the iGPU on hybrid laptops
 const angle = env.ANGLE || (process.platform === 'win32' ? 'vulkan' : 'gl');

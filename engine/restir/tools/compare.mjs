@@ -32,7 +32,7 @@ const TIMEOUT = 3600000;
 const log = (...a) => console.error(...a);
 const first = (e) => String(e?.message || e).split('\n')[0];
 
-// shadow rays per pixel: ReSTIR traces the optional initial-candidate ray plus the final one; plain traces one per sample
+// shadow rays per lighting pixel (lightScale 0.5: a quarter of the pixels, for restir and plain alike): ReSTIR traces the optional initial-candidate ray plus the final one; plain traces one per sample
 const restirRays = (RESTIR_PRESETS[normalizeRestirQuality(quality)].initVis ? 1 : 0) + 1;
 const RAW = { denoise: 0, taa: 0 };
 const configs = [

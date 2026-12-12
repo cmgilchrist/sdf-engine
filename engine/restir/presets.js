@@ -2,8 +2,16 @@
 // Every field can be overridden per scene (model.scene.restir), per renderer (opts) or at run time (rr.set({ ... })).
 //   scale            internal resolution relative to the drawing buffer (G-buffer, reservoirs, denoiser); the TAA resolve
 //                    upsamples to full resolution
+//   lightScale       resolution of the lighting passes (reservoirs, candidates, shadow rays; mode 'plain' too) relative
+//                    to the internal resolution: 1 | 0.5. 0.5: one lighting pixel per 2x2 block, standing for one of its
+//                    G-buffer pixels (rotated every frame, 4-frame cycle); a full-resolution resolve pass re-shades the
+//                    nearest matching reservoir per pixel (joint bilateral pick, no ray). Mode 'reference' ignores it.
 //   steps            primary march cap (min with the model's scene.maxSteps)
 //   shadowSteps      shadow-ray march cap (min with the model's scene.shadowSteps)
+//   resolveTaps      lightScale 0.5: lighting pixels the full-resolution resolve re-shades per pixel: 4 (every accepted
+//                    neighbour of the 2x2 footprint, weighted: smoother) | 1 (one stochastic pick: cheaper, noisier)
+//   shadowMinContribution   skip the shadow ray of a sample whose unshadowed contribution (exposed linear radiance) is
+//                    below this; it is shaded unshadowed (0 = off; ignored by the unbiased reuse rays and the reference)
 //   aoTaps           ambient-occlusion taps of the ambient term (compile-time)
 //   candidates       initial light candidates per pixel and frame (RIS, M of a fresh reservoir)
 //   initVis          1: shadow ray for the initial sample before reuse (paper's visibility reuse); 0: only the final ray
@@ -22,22 +30,28 @@
 //   taa              1: jittered primary rays + the engine's TAA resolve at output resolution;  taaFeedback: history weight
 //   refSamples / refCandidates   mode 'reference': shadow rays per pixel and frame, RIS candidates per ray
 //   fireflyClamp     largest demodulated illumination one frame may add per channel
+//   bloom            glow strength of the display-side bloom (0 = off; quarter-resolution bright pass + blur, added before
+//                    the tonemap);  bloomThreshold: pre-exposed linear luminance above which a pixel glows;
+//                    bloomRadius: blur sigma in px at 1080p
 export const RESTIR_PRESETS = Object.freeze({
   draft: Object.freeze({
-    scale: 0.67, steps: 128, shadowSteps: 24, aoTaps: 3, candidates: 4, initVis: 0, temporal: 1, mCap: 5,
+    scale: 0.67, lightScale: 0.5, resolveTaps: 1, steps: 128, shadowSteps: 24, shadowMinContribution: 0.004, aoTaps: 3, candidates: 4, initVis: 0, temporal: 1, mCap: 5,
     spatialSamples: 3, spatialRadius: 24, spatialPasses: 1, bias: 'biased', shadows: 'cone',
-    denoise: 1, atrous: 5, atrousRadius: 1, maxHistory: 24, clampK: 3, sigmaL: 4, sigmaN: 48, sigmaZ: 1,
-    plainSamples: 1, fireflyClamp: 32, taa: 1, taaFeedback: 0.9, refSamples: 4, refCandidates: 16 }),
+    denoise: 1, atrous: 4, atrousRadius: 1, maxHistory: 24, clampK: 3, sigmaL: 4, sigmaN: 48, sigmaZ: 1,
+    plainSamples: 1, fireflyClamp: 32, taa: 1, taaFeedback: 0.9, refSamples: 4, refCandidates: 16,
+    bloom: 0, bloomThreshold: 1.5, bloomRadius: 14 }),
   high: Object.freeze({
-    scale: 1, steps: 200, shadowSteps: 40, aoTaps: 5, candidates: 8, initVis: 1, temporal: 1, mCap: 5,
+    scale: 1, lightScale: 0.5, resolveTaps: 4, steps: 200, shadowSteps: 32, shadowMinContribution: 0.002, aoTaps: 3, candidates: 8, initVis: 1, temporal: 1, mCap: 5,
     spatialSamples: 4, spatialRadius: 28, spatialPasses: 1, bias: 'biased', shadows: 'cone',
-    denoise: 1, atrous: 5, atrousRadius: 1, maxHistory: 32, clampK: 3, sigmaL: 4, sigmaN: 64, sigmaZ: 1,
-    plainSamples: 2, fireflyClamp: 32, taa: 1, taaFeedback: 0.9, refSamples: 4, refCandidates: 16 }),
+    denoise: 1, atrous: 4, atrousRadius: 1, maxHistory: 32, clampK: 3, sigmaL: 4, sigmaN: 64, sigmaZ: 1,
+    plainSamples: 2, fireflyClamp: 32, taa: 1, taaFeedback: 0.9, refSamples: 4, refCandidates: 16,
+    bloom: 0, bloomThreshold: 1.5, bloomRadius: 14 }),
   ultra: Object.freeze({
-    scale: 1, steps: 400, shadowSteps: 64, aoTaps: 5, candidates: 16, initVis: 1, temporal: 1, mCap: 10,
+    scale: 1, lightScale: 1, resolveTaps: 4, steps: 400, shadowSteps: 64, shadowMinContribution: 0, aoTaps: 5, candidates: 16, initVis: 1, temporal: 1, mCap: 10,
     spatialSamples: 5, spatialRadius: 30, spatialPasses: 2, bias: 'unbiased', shadows: 'area',
     denoise: 1, atrous: 5, atrousRadius: 2, maxHistory: 48, clampK: 3, sigmaL: 4, sigmaN: 64, sigmaZ: 1,
-    plainSamples: 4, fireflyClamp: 64, taa: 1, taaFeedback: 0.9, refSamples: 4, refCandidates: 16 }),
+    plainSamples: 4, fireflyClamp: 64, taa: 1, taaFeedback: 0.9, refSamples: 4, refCandidates: 16,
+    bloom: 0, bloomThreshold: 1.5, bloomRadius: 14 }),
 });
 export const RESTIR_QUALITIES = Object.keys(RESTIR_PRESETS);
 export const RESTIR_MODES = Object.freeze(['restir', 'plain', 'reference']);
@@ -53,6 +67,9 @@ export function resolveRestirSettings(quality, ...layers) {
   const out = { ...RESTIR_PRESETS[normalizeRestirQuality(quality)] };
   for (const l of layers) for (const k of Object.keys(out)) if (l && l[k] != null) out[k] = l[k];
   out.scale = Math.min(1, Math.max(0.25, +out.scale || 1));
+  out.lightScale = +out.lightScale <= 0.5 ? 0.5 : 1;
+  out.resolveTaps = +out.resolveTaps >= 2 ? 4 : 1;
+  out.shadowMinContribution = Math.max(0, +out.shadowMinContribution || 0);
   out.candidates = Math.max(1, Math.min(64, Math.round(out.candidates)));
   out.spatialSamples = Math.max(0, Math.min(8, Math.round(out.spatialSamples)));
   out.spatialPasses = Math.max(1, Math.min(3, Math.round(out.spatialPasses)));
@@ -62,6 +79,9 @@ export function resolveRestirSettings(quality, ...layers) {
   out.refSamples = Math.max(1, Math.min(32, Math.round(out.refSamples)));
   out.refCandidates = Math.max(1, Math.min(64, Math.round(out.refCandidates)));
   out.aoTaps = out.aoTaps >= 5 ? 5 : 3;
+  out.bloom = Math.max(0, Math.min(4, +out.bloom || 0));
+  out.bloomThreshold = Math.max(0, +out.bloomThreshold || 0);
+  out.bloomRadius = Math.max(1, Math.min(64, +out.bloomRadius || 14));
   out.bias = out.bias === 'unbiased' ? 'unbiased' : 'biased';
   out.shadows = out.shadows === 'area' ? 'area' : 'cone';
   return out;

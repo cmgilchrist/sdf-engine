@@ -102,6 +102,30 @@ async function live(name, opts, frames) {
   rr.dispose();
 }
 
+// run-time switches (lightScale, quality, mode, resize) on one renderer: no GL errors, still a lit image
+async function liveToggle(name) {
+  const rr = createRestirRenderer(canvas, model, { width: W, height: H, lights: lights(), quality: 'high' });
+  rr.setCamera(cam);
+  const steps = [() => {}, () => rr.set({ lightScale: 1 }), () => rr.set({ lightScale: 0.5 }), () => rr.setMode('plain'), () => rr.setQuality('ultra'),
+    () => rr.setMode('restir'), () => rr.resize(W - 27, H - 9), () => rr.setQuality('high'), () => rr.setMode('reference'), () => rr.setMode('restir'), () => rr.resize(W, H)];
+  let glErr = 0;
+  const sizes = [];
+  for (const st of steps) {
+    st();
+    await waitReady(rr);
+    for (let i = 0; i < 3; i++) { rr.setTime(rr.frame / 30); if (!rr.render()) throw new Error('not ready'); }
+    glErr = glErr || rr.gl.getError();
+    sizes.push(`${rr.info.lighting.w}x${rr.info.lighting.h}`);
+  }
+  const gl = rr.gl, px = new Uint8Array(W * H * 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  let mean = 0;
+  for (let i = 0; i < W * H; i++) mean += (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3;
+  out.runs[name] = { frames: steps.length * 3, mean8: mean / (W * H), nan: 0, glErr: glErr || gl.getError(), sizes };
+  rr.dispose();
+}
+
 (async () => {
   try {
     const N = +(new URLSearchParams(location.search).get('frames') || 96);
@@ -112,13 +136,18 @@ async function live(name, opts, frames) {
     compare('restir-unbiased-1pass', await accumulated('restir-unbiased-1pass', { quality: 'ultra', spatialPasses: 1 }, N), ref);
     compare('restir-unbiased-nospatial', await accumulated('restir-unbiased-nospatial', { quality: 'ultra', spatialSamples: 0 }, N), ref);
     compare('restir-unbiased-notemporal', await accumulated('restir-unbiased-notemporal', { quality: 'ultra', temporal: 0 }, N), ref);
-    compare('restir-biased-area', await accumulated('restir-biased-area', { quality: 'high', shadows: 'area' }, N), ref);
-    compare('restir-biased-cone', await accumulated('restir-biased-cone', { quality: 'high' }, N), ref);
-    compare('plain-cone', await accumulated('plain-cone', { mode: 'plain', plainSamples: 4 }, N), ref);
+    compare('restir-biased-area', await accumulated('restir-biased-area', { quality: 'high', shadows: 'area', lightScale: 1 }, N), ref);
+    compare('restir-biased-cone', await accumulated('restir-biased-cone', { quality: 'high', lightScale: 1 }, N), ref);
+    // half-resolution lighting (the High default): same energy as full-resolution lighting
+    compare('restir-half-area', await accumulated('restir-half-area', { quality: 'high', shadows: 'area' }, N), ref);
+    compare('restir-half-cone', await accumulated('restir-half-cone', { quality: 'high' }, N), ref);
+    compare('plain-half-cone', await accumulated('plain-half-cone', { quality: 'high', mode: 'plain', plainSamples: 4 }, N), ref);
+    compare('plain-cone', await accumulated('plain-cone', { mode: 'plain', plainSamples: 4, lightScale: 1 }, N), ref);
     await live('live-draft', { quality: 'draft' }, 12);
     await live('live-high', { quality: 'high' }, 12);
     await live('live-ultra', { quality: 'ultra' }, 8);
     await live('live-plain', { quality: 'high', mode: 'plain' }, 8);
+    await liveToggle('live-toggle');
   } catch (e) { out.errors.push(String(e && e.stack || e)); }
   out.done = true;
   window.__restirTest = out;

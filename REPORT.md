@@ -170,8 +170,9 @@ ReSTIR with 2 rays per pixel beats plain sampling with 4 on both views. Software
   file. The demo has its own small page instead. If wanted later: let `createRayLab` accept `o.createRenderer` and
   call it in place of `createSceneRenderer`.
 - **WebGPU compute path**: no clear gain (see above).
-- **Committed stills / video**: software rendering takes seconds per 320x180 frame here, so no 1080p media is in the
-  repo; `render.mjs` produces it on the RTX.
+- **1080p stills and video in the repo**: software rendering takes 6-9 s per 640x360 frame here. Two 640x360
+  software-rendered stills are in `engine/examples/manylights/shots/` (hall, close; High, 1034 lights, 24 warm-up
+  frames); `render.mjs` produces the 1080p stills and the mp4 on the RTX.
 - README / `docs/ENGINE.md` entries for the new module: those are existing files; a one-line pointer to
   `docs/RESTIR.md` should be added when the trees merge.
 
@@ -184,6 +185,7 @@ engine/restir/bench.mjs, render.mjs
 engine/restir/tools/metrics.mjs, compare.mjs
 engine/restir/test/restir.test.mjs, metrics.test.mjs, gpu.test.mjs, gpu.html, gpu-page.js
 engine/examples/manylights/manylights.model.js, views.js, preview.html, preview.js, classic.html, classic.js, lights.test.mjs
+engine/examples/manylights/shots/hall-restir.png, close-restir.png
 docs/RESTIR.md
 REPORT.md
 ```

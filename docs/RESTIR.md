@@ -6,6 +6,8 @@ directional lights, one or two shadow rays per pixel, at interactive rates. The 
 (Schied et al. 2017) on demodulated illumination, and feeds the engine's own TAA resolve and display passes.
 Everything stays sphere traced: primary rays and shadow rays march the scene model's `map()`; nothing is triangulated.
 
+![Many lights, hall view](../engine/examples/manylights/shots/hall-restir.png)
+
 Demo: `engine/examples/manylights/preview.html` (a hall of SDF primitives lit by 266 / 522 / 1034 small coloured
 lights, a third of them moving). `M` or the LIGHTING buttons switch between ReSTIR, plain light sampling and the
 converged reference.
@@ -204,6 +206,19 @@ node engine/restir/test/restir.test.mjs && node engine/restir/test/metrics.test.
 
 The bench page is `preview.html?bench=1` (`window.__bench = { frames, gpuMsMean, gpuMsP95, fps, ... }`): per-frame GPU
 time from `EXT_disjoint_timer_query_webgl2` over all passes, or submit-to-finish wall time without the extension.
+
+## Measured
+
+Software rendering (SwiftShader), so image quality and correctness only; GPU frame times are measured with
+`bench.mjs` on the target machine.
+
+- Estimators (`test/gpu.test.mjs`, 96 averaged frames, 24 mixed lights): plain sampling 0.998 x the reference mean;
+  unbiased ReSTIR 1.000 (spatial only, and temporal + 2 spatial passes), 0.979 with temporal reuse only (the
+  temporal approximation above); biased ReSTIR 0.967 with area shadows, 0.975 with cone shadows.
+- Quality on the demo (`tools/compare.mjs`, 320x180, High, 1034 lights, 24 warm-up frames, FLIP against the
+  reference, lower is better): close view ReSTIR 0.130, plain sampling 0.195 at the same 2 rays per pixel and
+  0.146 at 4; hall view 0.195, 0.260 and 0.206. Without denoiser and TAA: ReSTIR 0.213 / 0.269 against 0.304 /
+  0.326 for plain sampling with 4 rays.
 
 ## Limits
 

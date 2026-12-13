@@ -1,0 +1,460 @@
+{
+ "schema": "stepsdf-kinematics/1",
+ "model": "umc750",
+ "frames": "joint origins/axes in mm in the parent link frame; all link frames coincide with the model (STEP) frame when every joint is at 0 (manifest convention). kinematics.urdf uses metres/radians with link frames translated to joint origins.",
+ "links": [
+  {
+   "name": "frame",
+   "parent": null,
+   "instances": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    13,
+    15,
+    16,
+    18,
+    19,
+    20,
+    21
+   ]
+  },
+  {
+   "name": "head-X",
+   "parent": "frame",
+   "instances": [
+    9
+   ]
+  },
+  {
+   "name": "head-Y",
+   "parent": "head-X",
+   "instances": [
+    10
+   ]
+  },
+  {
+   "name": "head-Z",
+   "parent": "head-Y",
+   "instances": [
+    11
+   ]
+  },
+  {
+   "name": "spindle",
+   "parent": "head-Z",
+   "instances": [
+    12
+   ]
+  },
+  {
+   "name": "trunnion-B",
+   "parent": "frame",
+   "instances": [
+    7
+   ]
+  },
+  {
+   "name": "platter-C",
+   "parent": "trunnion-B",
+   "instances": [
+    8
+   ]
+  },
+  {
+   "name": "door",
+   "parent": "frame",
+   "instances": [
+    17
+   ]
+  },
+  {
+   "name": "arm-lift",
+   "parent": "frame",
+   "instances": [
+    14
+   ]
+  }
+ ],
+ "joints": [
+  {
+   "name": "head-X_joint",
+   "type": "prismatic",
+   "parent": "frame",
+   "child": "head-X",
+   "origin": [
+    0.0,
+    0.0,
+    579.1271708026529
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": -708.0,
+    "upper": 54.0
+   },
+   "units": "mm",
+   "home": -330.0,
+   "label": "X axis (spindle head)",
+   "fit": {
+    "method": "prismatic: null direction of 247 planar way faces parallel to the motion (area 2820164 mm2; 247 faces within 3.0 deg of the hint)",
+    "residual": {
+     "deg": 1.5995233160356327e-14,
+     "mm": null
+    },
+    "angleToHintDeg": 0.0
+   },
+   "limitSource": "layout PDF p.9 umc-750_mld__11_2022.pdf",
+   "axisAudit": "parallel to +X. Positive joint motion moves the tool in +X (operator's right; the control pendant is on +X, and the layout top view runs X left-right with the door at the near side). Layout PDF p.9 Max Travels: X 30 in / 762 mm. Span 762 mm. STEP pose offset kept (range -708..+54 mm, home -330 centers the spindle on the platter). No haasConflict. world axis [1, 0, 0]"
+  },
+  {
+   "name": "head-Y_joint",
+   "type": "prismatic",
+   "parent": "head-X",
+   "child": "head-Y",
+   "origin": [
+    0.0,
+    0.0,
+    579.1271708026529
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "limit": {
+    "lower": -540.0,
+    "upper": -32.0
+   },
+   "units": "mm",
+   "home": -286.0,
+   "label": "Y axis (spindle head)",
+   "fit": {
+    "method": "prismatic: null direction of 30 planar way faces parallel to the motion (area 5680345 mm2; 30 faces within 3.0 deg of the hint); sign set to tool +Y after the fit; range and home negated so the STEP pose is unchanged",
+    "residual": {
+     "deg": 2.6227940669034623e-13,
+     "mm": null
+    },
+    "angleToHintDeg": 180.0
+   },
+   "limitSource": "layout PDF p.9 umc-750_mld__11_2022.pdf",
+   "axisAudit": "parallel to +Y. Positive joint motion moves the tool in +Y, away from the operator door. Layout PDF p.9: Y 20 in / 508 mm. Page 4 splits that 10 in \u00b10.3 (254 mm) each side of the platter. Span 508 mm unchanged. Axis flipped from -Y to +Y and the range/home negated to -540..-32 mm, home -286, so the STEP pose stays 32 mm past the rear limit. No haasConflict. world axis [0, 1, 0]"
+  },
+  {
+   "name": "head-Z_joint",
+   "type": "prismatic",
+   "parent": "head-Y",
+   "child": "head-Z",
+   "origin": [
+    0.0,
+    0.0,
+    579.1271708026529
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limit": {
+    "lower": -280.0,
+    "upper": 228.0
+   },
+   "units": "mm",
+   "home": -150.0,
+   "label": "Z axis (spindle head)",
+   "fit": {
+    "method": "prismatic: null direction of 123 planar way faces parallel to the motion (area 2326320 mm2; 129 faces within 3.0 deg of the hint)",
+    "residual": {
+     "deg": 8.15561347065805e-13,
+     "mm": null
+    },
+    "angleToHintDeg": 0.0
+   },
+   "limitSource": "layout PDF p.9 umc-750_mld__11_2022.pdf",
+   "axisAudit": "parallel to +Z, the spindle axis, up. Positive joint motion retracts the tool. Layout PDF p.9: Z 20 in / 508 mm. Span 508 mm. STEP pose offset kept (range -280..+228 mm, home -150). No haasConflict. world axis [0, 0, 1]"
+  },
+  {
+   "name": "spindle_joint",
+   "type": "continuous",
+   "parent": "head-Z",
+   "child": "spindle",
+   "origin": [
+    329.86138756234703,
+    928.5492600000001,
+    579.1271708026529
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limit": {
+    "lower": -36000.0,
+    "upper": 36000.0
+   },
+   "units": "deg",
+   "home": 0.0,
+   "label": "Spindle rotation",
+   "fit": {
+    "method": "revolute: coaxial 18 cone, 14 cylinder, 10 torus faces (area 66556 mm2, max radius 86.360 mm)",
+    "residual": {
+     "mm": 0.0,
+     "deg": 0.0
+    },
+    "angleToHintDeg": 0.0
+   },
+   "limitSource": "assumed: continuous spindle; the layout states no angle limit",
+   "axisAudit": "parallel to +Z. Positive rotation is the right-hand rule about +Z. Head-carried spindle, not the platter C axis. The layout does not disagree. world axis [0, 0, 1]"
+  },
+  {
+   "name": "trunnion-B_joint",
+   "type": "revolute",
+   "parent": "frame",
+   "child": "trunnion-B",
+   "origin": [
+    0.0,
+    643.0,
+    896.3731708026528
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "limit": {
+    "lower": -35.0,
+    "upper": 110.0
+   },
+   "units": "deg",
+   "home": 0.0,
+   "label": "B axis (trunnion tilt)",
+   "fit": {
+    "method": "revolute: coaxial 17 cone, 18 cylinder, 10 torus faces (area 293495 mm2, max radius 266.065 mm)",
+    "residual": {
+     "mm": 2.842170943040401e-14,
+     "deg": 0.0
+    },
+    "angleToHintDeg": 0.0
+   },
+   "limitSource": "layout PDF p.9 umc-750_mld__11_2022.pdf",
+   "axisAudit": "table-carried tilt about Y. Layout PDF p.9 B-axis work envelope: +110 deg raises the table top's +X end (counter-clockwise looking along +Y), so layout.positiveAxis is [0, -1, 0] and the joint axis stays [0, -1, 0]. Max Travels B -35 to +110 deg. The +B end moved from the assumed +120 to +110; -35 and home 0 (STEP pose, table horizontal) stayed. haasConflict removed. world axis [0, -1, 0]",
+   "layout": {
+    "source": "layout PDF p.9 umc-750_mld__11_2022.pdf",
+    "positiveAxis": [
+     0,
+     -1,
+     0
+    ]
+   }
+  },
+  {
+   "name": "platter-C_joint",
+   "type": "continuous",
+   "parent": "trunnion-B",
+   "child": "platter-C",
+   "origin": [
+    0.0,
+    642.9310711137871,
+    799.1271708026529
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limit": {
+    "lower": -360.0,
+    "upper": 360.0
+   },
+   "units": "deg",
+   "home": 0.0,
+   "label": "C axis (platter)",
+   "fit": {
+    "method": "revolute: coaxial 24 cone, 6 cylinder faces (area 130540 mm2, max radius 250.190 mm)",
+    "residual": {
+     "mm": 1.1368683772161603e-13,
+     "deg": 0.0
+    },
+    "angleToHintDeg": 0.0
+   },
+   "limitSource": "layout PDF p.9 umc-750_mld__11_2022.pdf",
+   "axisAudit": "table-carried, parallel to +Z. Positive rotation is the right-hand rule about +Z (counter-clockwise from above). Layout PDF p.9 gives C 360 deg and does not draw a +C arrow that disagrees, so there is no haasConflict and no layout positiveAxis override. world axis [0, 0, 1]"
+  },
+  {
+   "name": "door_joint",
+   "type": "prismatic",
+   "parent": "frame",
+   "child": "door",
+   "origin": [
+    0.0,
+    0.0,
+    579.1271708026529
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": 0.0,
+    "upper": 900.0
+   },
+   "units": "mm",
+   "home": 0.0,
+   "label": "Operator door",
+   "fit": {
+    "method": "prismatic: null direction of 15 planar way faces parallel to the motion (area 2140685 mm2; 15 faces within 3.0 deg of the hint)",
+    "residual": {
+     "deg": 4.724525155769521e-31,
+     "mm": null
+    },
+    "angleToHintDeg": 0.0
+   },
+   "limitSource": "CAD-derived; layout PDF p.9 door opening is 39 in / 991 mm (clear opening, not this stroke)",
+   "axisAudit": "slides along machine +X. Not a lettered axis. Stroke 0..900 mm is CAD-derived. Layout PDF p.9 shows a 39 in / 991 mm door opening, which is the clear opening, not this slide stroke. world axis [1, 0, 0]"
+  },
+  {
+   "name": "arm-lift_joint",
+   "type": "prismatic",
+   "parent": "frame",
+   "child": "arm-lift",
+   "origin": [
+    0.0,
+    0.0,
+    579.1271708026529
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limit": {
+    "lower": 0.0,
+    "upper": 116.0
+   },
+   "units": "mm",
+   "home": 0.0,
+   "label": "Tool changer arm lift",
+   "fit": {
+    "method": "config axis: layout PDF p.6 arm drop 4.56 in (116 mm) along machine +Z; STEP pose is the down solid",
+    "residual": null,
+    "angleToHintDeg": null
+   },
+   "limitSource": "layout PDF p.6 umc-750_mld__11_2022.pdf",
+   "axisAudit": "Not a lettered axis. Prismatic along machine +Z (up). Layout PDF p.6 tool-changer view dimensions the arm drop as 4.56 in (116 mm). STEP pose is the down solid (51); joint 0 is down and +116 mm is up. The excluded up solid (50) is the same arm translated about 102 mm along CAD Y, not a second swing angle. Carousel index and the swing drawn on p.6 are not separable solids. world axis [0, 0, 1]"
+  }
+ ],
+ "linkAssignment": [
+  {
+   "link": "head-X",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 9,
+     "name": "X slide [solid 42]"
+    }
+   ]
+  },
+  {
+   "link": "head-Y",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 10,
+     "name": "Y beam [solid 43]"
+    }
+   ]
+  },
+  {
+   "link": "head-Z",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 11,
+     "name": "Z head casting [solid 44]"
+    }
+   ]
+  },
+  {
+   "link": "spindle",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 12,
+     "name": "spindle [solid 45]"
+    }
+   ]
+  },
+  {
+   "link": "trunnion-B",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 7,
+     "name": "trunnion [solid 37]"
+    }
+   ]
+  },
+  {
+   "link": "platter-C",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 8,
+     "name": "T-slot platter [solid 38]"
+    }
+   ]
+  },
+  {
+   "link": "door",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 17,
+     "name": "door [solid 56]"
+    }
+   ]
+  },
+  {
+   "link": "arm-lift",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 14,
+     "name": "tool changer arm [solid 51]"
+    }
+   ]
+  }
+ ]
+}

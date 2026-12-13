@@ -1,6 +1,6 @@
 // GPU identification (slow / software GPU detection for the HUD and the adaptive-scale floor) and GPU timer queries
 // (EXT_disjoint_timer_query_webgl2) with an async ring and optional per-pass timing (window.__labPassMs in the host).
-// integrated / software renderers (the lab targets a discrete NVIDIA RTX GPU)
+// integrated / software renderers (the lab targets a discrete RTX PRO 4000 Blackwell GPU)
 export const SLOW_GPU_RE = /Intel|UHD|Iris|Radeon\(TM\) Graphics|Radeon Graphics|Vega \d+ Graphics|Microsoft Basic|Basic Render|SwiftShader|llvmpipe|lavapipe|softpipe|Software|Mali|Adreno|PowerVR/i;
 
 // "ANGLE (NVIDIA, NVIDIA RTX PRO 4000 Blackwell Laptop GPU (0x...) Direct3D11 vs_5_0 ps_5_0, D3D11)" -> "NVIDIA RTX PRO 4000 Blackwell Laptop GPU"

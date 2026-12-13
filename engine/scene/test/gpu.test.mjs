@@ -1,4 +1,4 @@
-// engine/core + engine/scene GPU checks (headless Chrome, SwiftShader WebGL2; run under the box lock):
+// engine/core + engine/scene GPU checks (headless Chrome, SwiftShader WebGL2; run under the GPU lock):
 //   flock /tmp/sdf-chrome.lock node engine/scene/test/gpu.test.mjs
 // 1. every core GLSL chunk compiles stand-alone and together; 2. the BVH GLSL (texture and uniform variants) returns the
 // same candidate sets as the CPU tree (scene/bvh.js) for random rays, and the same point distances.

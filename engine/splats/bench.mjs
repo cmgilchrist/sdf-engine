@@ -6,7 +6,7 @@
 //      HEADED=1, CHROME, ANGLE (vulkan on Windows, gl elsewhere), PORT, SECONDS is not used —
 //      the page records window.__bench while it orbits.
 // Launch flags match tools/gpu-probe.mjs, plus WebGPU/Vulkan so a later WebGPU build can be measured
-// with the same script. This machine's SwiftShader times do not predict an RTX.
+// with the same script. This machine's SwiftShader times do not predict an NVIDIA RTX PRO 4000 Blackwell Laptop GPU.
 import { chromium } from 'playwright-core';
 import fs from 'fs';
 import path from 'path';

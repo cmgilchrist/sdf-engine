@@ -35,7 +35,7 @@ passes), so the scene program samples the simulation's textures directly: `attac
 The raymarcher is WebGL2. A WebGPU simulation has to hand its fields to it through a canvas copy
 (`texImage2D(webgpuCanvas)`), per field, per frame. On this project's CI box (headless Chrome 157, SwiftShader for both
 APIs) that copy returned zeros from an `rgba16float` WebGPU canvas and then lost the GPU process, so the path could not
-be validated, and it cannot be measured before the supervisor's RTX run. The solver chosen as default (MLS-MPM) needs
+be validated, and it cannot be measured before a run on the NVIDIA RTX PRO 4000 Blackwell Laptop GPU. The solver chosen as default (MLS-MPM) needs
 only scatter-add, a grid pass and gather, which WebGL2 does natively (additive blending into float targets), with no
 neighbour search; so the compute-shader advantage is small for it, and the copy and the one-frame latency are avoided.
 Second, the particles collide with the scene's own distance field, which scenes provide as GLSL: a compute backend
@@ -74,7 +74,7 @@ one for that step (a stochastic neighbour list). Each solver iteration reads 5x5
 ### Comparison (what decided the default)
 
 Same scene, emitters, collision, conversion and rendering; draft preset; tool view at script time 3.2 s; SwiftShader
-(the correctness box: it does not predict the RTX):
+(the software-rendered correctness run: it does not predict the RTX PRO 4000 Blackwell):
 
 | | MLS-MPM | PBF |
 |---|---|---|
@@ -87,8 +87,8 @@ Same scene, emitters, collision, conversion and rendering; draft preset; tool vi
 | smoke test, ms per simulated frame (16 k budget, SwiftShader, shared box) | 600 - 970 | 1110 - 1200 |
 
 MLS-MPM is the default: at the same substep count it gives the more liquid-looking picture (sheeting and run-off
-instead of clumps) with fewer passes, and its cost does not grow with crowding. Equal-fps numbers on the RTX are for
-the supervisor to take, the bench prints both: `SOLVERS=mpm,pbf node engine/fluid/bench.mjs`. PBF stays selectable
+instead of clumps) with fewer passes, and its cost does not grow with crowding. Equal-fps numbers on the RTX PRO 4000 Blackwell are for
+the maintainer to take, the bench prints both: `SOLVERS=mpm,pbf node engine/fluid/bench.mjs`. PBF stays selectable
 (`solver: 'pbf'`, `?solver=pbf`).
 
 ## Collision with the scene SDF
@@ -214,7 +214,7 @@ the bulk scattering coefficient. Metals stay metals.
 Render side (GLSL defines, per engine quality): `FLUID_STEPS` (64 draft / 128), `WATER_STEPS` (20 / 40 / 80 scene-ray
 steps), `WATER_REFRACT` (draft: straight-through transparency instead of a refraction ray), `WATER_SHADOW` (draft: off),
 `WATER_MAX_DIST`.
-The engine's own draft / high / ultra presets and adaptive resolution apply unchanged. To fit 16.6 ms on the RTX after
+The engine's own draft / high / ultra presets and adaptive resolution apply unchanged. To fit 16.6 ms on the RTX PRO 4000 Blackwell after
 measuring: lower `substeps` or the particle budget first (simulation), then `WATER_STEPS`, then the grid cell.
 
 ## API
@@ -238,8 +238,8 @@ Scene GLSL: see `engine/examples/coolant/model.js` (film in `material()`, liquid
 cd engine && npm start                         # http://localhost:5178/examples/coolant/preview.html
 #   ?view=hero|tool|wall|top  ?quality=draft|high|ultra  ?fluid=draft|high|ultra  ?solver=mpm|pbf  ?coolant=emulsion|oil
 #   ?from=<s>  start the simulation dry at that script time (render.mjs: FROM=<s>), e.g. from=11.8 for the M88 segment
-node fluid/bench.mjs                           # RTX: JSON line per preset, whole-frame GPU ms mean / p95 at 1920x1080
-node fluid/render.mjs                          # stills + mp4 into $OUT (GPU=1 on the RTX; SwiftShader otherwise)
+node fluid/bench.mjs                           # RTX PRO 4000 Blackwell: JSON line per preset, whole-frame GPU ms mean / p95 at 1920x1080
+node fluid/render.mjs                          # stills + mp4 into $OUT (GPU=1 on the RTX PRO 4000 Blackwell; SwiftShader otherwise)
 node fluid/test/coolant.test.mjs && node examples/coolant/machine.test.mjs && node fluid/fluid.test.mjs
 node fluid/test/parity.mjs <main engine dir>   # existing scenes build byte-identical programs (zero cost when unused)
 ```

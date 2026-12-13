@@ -51,7 +51,7 @@ with `fx = fy = height / (2 tan(fov/2))`. The 2D covariance is `J Σ Jᵀ` plus 
 
 The quad never cuts the gaussian. It is laid along the two eigenvectors of the 2D covariance and reaches `k` standard deviations on each, with `k = min(sigma, sqrt(2 ln(255 opacity)))`: the radius where alpha falls to 1/255 (3.33 for an opaque splat, less for a faint one). The fragment gets its offset in standard deviations, so the falloff is `exp(-½ d²)` exactly. Draft's `sigma` of 2.4 stops short of that radius; there the falloff is ramped to reach zero at the quad edge.
 
-A footprint larger than `maxRadius` (a fraction of the frame height on the preset, at most 1024 px) has its eigenvalues clamped, so it is drawn as a smaller gaussian and not as a cropped one. Cropping the quad of a large gaussian leaves a flat square, which is what the first RTX render of the Train capture showed in the foreground under the old 48 px limit.
+A footprint larger than `maxRadius` (a fraction of the frame height on the preset, at most 1024 px) has its eigenvalues clamped, so it is drawn as a smaller gaussian and not as a cropped one. Cropping the quad of a large gaussian leaves a flat square, which is what the first NVIDIA RTX PRO 4000 Blackwell Laptop GPU render of the Train capture showed in the foreground under the old 48 px limit.
 
 Close to the lens the linearisation is wrong, so three guards from the reference rasterisers apply: splats nearer than 0.2 m are culled, opacity fades in from 0.2 m to 0.6 m (`near`, `nearFade` on the preset), and the Jacobian is evaluated no further than 1.3 times the frustum half-angle.
 
@@ -107,11 +107,11 @@ Splats outside the frustum (with a margin of a few scales) are omitted by the wo
 | high | 1,000,000 | 1 | 48 px | 2.6 | 1 |
 | ultra | 1,000,000 | 3 | 96 px | 3 | 1 |
 
-High is what a 1920×1080 frame is tuned against. The target on an RTX-class GPU is at most 16.6 ms. This repository's software GL does not measure that. `engine/splats/bench.mjs` opens the live demo at `?bench=1` (playwright-core, the same Chrome flags as `tools/gpu-probe.mjs`, plus `--enable-unsafe-webgpu --enable-features=Vulkan`, `HEADED=1` and `CHROME` honoured) and prints one JSON line per preset: per-run mean and p95, and the minimum of the means. The page publishes `window.__bench = { frames, gpuMsMean, gpuMsP95, fps }` from frames that actually drew. The sample is the disjoint-timer sum when a new query has landed, and a submit-to-done readback when the query does not advance.
+High is what a 1920×1080 frame is tuned against. The target on an RTX PRO 4000 Blackwell-class GPU is at most 16.6 ms. This repository's software GL does not measure that. `engine/splats/bench.mjs` opens the live demo at `?bench=1` (playwright-core, the same Chrome flags as `tools/gpu-probe.mjs`, plus `--enable-unsafe-webgpu --enable-features=Vulkan`, `HEADED=1` and `CHROME` honoured) and prints one JSON line per preset: per-run mean and p95, and the minimum of the means. The page publishes `window.__bench = { frames, gpuMsMean, gpuMsP95, fps }` from frames that actually drew. The sample is the disjoint-timer sum when a new query has landed, and a submit-to-done readback when the query does not advance.
 
 ## Precision and the self-check
 
-GLSL ES gives `sampler2D` a default precision of `lowp`; `precision highp float` does not change it. SwiftShader ignores the qualifier. An RTX through ANGLE Vulkan honoured it: float texels came back at 16 bits, so a sorted index above 2048 snapped to a neighbour and one above 65504 became infinite. A million-splat room drew as a strip of dotted rows (the first 65k floor splats, many times over). Two things prevent it:
+GLSL ES gives `sampler2D` a default precision of `lowp`; `precision highp float` does not change it. SwiftShader ignores the qualifier. An RTX PRO 4000 Blackwell GPU through ANGLE Vulkan honoured it: float texels came back at 16 bits, so a sorted index above 2048 snapped to a neighbour and one above 65504 became infinite. A million-splat room drew as a strip of dotted rows (the first 65k floor splats, many times over). Two things prevent it:
 
 - every shader with a sampler declares `precision highp sampler2D`;
 - the sorted order is a `Uint32` instanced attribute (`splatIndex`), so no index passes through a float texel. Only `?sort=gpu` reads its order from a texture.
@@ -128,7 +128,7 @@ GLSL ES gives `sampler2D` a default precision of `lowp`; `precision highp float`
 | `coverage`, `meanAlpha` | pixels of the accumulation target with alpha above 0.5, and its mean alpha |
 | `ok` | `indexMismatch == 0`, `posMaxErr < 1e-5`, `radiusMaxRelErr < 1%`, `visMismatch` under 0.5% |
 
-The page publishes it as `window.__splatCheck` after a shot and in `__labInfo.check`. `render.mjs` prints one `CHECK` line per still and exits 5 if any fails. `bench.mjs` stores it in each row. `coverage` is not part of `ok` (it depends on the scene), but a closed room reads about 0.9 and the broken RTX frame would have read about 0.02.
+The page publishes it as `window.__splatCheck` after a shot and in `__labInfo.check`. `render.mjs` prints one `CHECK` line per still and exits 5 if any fails. `bench.mjs` stores it in each row. `coverage` is not part of `ok` (it depends on the scene), but a closed room reads about 0.9 and the broken RTX PRO 4000 Blackwell frame would have read about 0.02.
 
 ## Rendering a capture
 

@@ -3,7 +3,7 @@
 //   [--out <asset>/media/<view>.mp4] [--frames-dir DIR] [--gpu]
 // Renders http://localhost:<port>/<asset>/preview.html?shot=<view>&t=<i/fps>&w=&h=&spp= for i in [0, seconds*fps)
 // Unknown --key value options and --q key=value pairs are appended to the URL (e.g. --mode desert -> &mode=desert).
-// --gpu is not a URL param. Windows RTX renders use ANGLE Vulkan (env ANGLE overrides the backend).
+// --gpu is not a URL param. Windows NVIDIA RTX PRO 4000 Blackwell Laptop GPU renders use ANGLE Vulkan (env ANGLE overrides the backend).
 // Without it, rendering uses SwiftShader.
 // into a temp folder (resumable: frames already rendered with the same args are skipped), then encodes with ffmpeg
 // (H.264, yuv420p, crf 20, +faststart). Frames are never deleted. Env: CHROME (browser executable; not used with --gpu).
@@ -41,7 +41,7 @@ if (opt.help || opt.h === true || !pos[0]) {
        [--out <asset>/media/<view>.mp4] [--frames-dir DIR] [--gpu]
   --view   shot view (default: ${Object.entries(DEFAULT_VIEW).map(([a, v]) => a + ' -> ' + v).join(', ')})
   extra URL params: --mode desert, --stage loop, or --q mode=desert (repeatable)
-  --gpu    Windows RTX: channel chrome, ANGLE Vulkan (env ANGLE overrides), --enable-gpu --ignore-gpu-blocklist --force_high_performance_gpu. Without it, rendering uses SwiftShader.
+  --gpu    Windows RTX PRO 4000 Blackwell: channel chrome, ANGLE Vulkan (env ANGLE overrides), --enable-gpu --ignore-gpu-blocklist --force_high_performance_gpu. Without it, rendering uses SwiftShader.
   --jobs   browser processes rendering in parallel (default ${defaultJobs()})
   --pages  pages per browser (default 1; SwiftShader runs one GPU process per browser, so prefer more --jobs)
   Re-running with the same asset/view/fps/w/h/spp/q resumes into the same temp frame folder.`);

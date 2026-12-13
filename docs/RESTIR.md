@@ -236,7 +236,7 @@ rr.render();                                   // false while programs still com
   output sizes), `rr.gpuMs`, `rr.passMs` (keys `gbuffer`, `ris`, `spatial`, `resolve`, `temporal`, `bloom`, ...),
   `rr.onGpuFrame = (ms) => {}`, `rr.readAccumulation()`, `rr.sync()`, `rr.dispose()`. With `opts.passTimers`
   (`?passms=1`, `PASSMS=1`) one pass is timed per frame, round-robin (one timer query per frame; a query per pass
-  stalled the RTX's driver for seconds per frame): `passMs` is each pass name's mean cost per frame, `gpuMs` and
+  stalled the NVIDIA RTX PRO 4000 Blackwell Laptop GPU's driver for seconds per frame): `passMs` is each pass name's mean cost per frame, `gpuMs` and
   `onGpuFrame` report their sum once per cycle. Take frame totals and p95 from a run without it.
 - Modes: `restir` (the pipeline above); `plain` (`plainSamples` independent power-sampled lights per lighting
   pixel, a shadow ray each, same resolution, resolve and denoiser: the comparison baseline); `reference` (plain
@@ -276,7 +276,7 @@ there: the toggle compares at an equal ray budget, and both modes light at the s
 ### Frame budget of High
 
 The first version's High preset (full-resolution lighting, `shadowSteps` 40, `aoTaps` 5, `atrous` 5) was measured
-on an RTX GPU at 1920x1080 with 1034 lights: 17.47 ms GPU per frame (p95 44.7) in mode `restir`, 12.71 ms in mode
+on an RTX PRO 4000 Blackwell GPU at 1920x1080 with 1034 lights: 17.47 ms GPU per frame (p95 44.7) in mode `restir`, 12.71 ms in mode
 `plain`. The target is 13 ms or less. The current High defaults are the response to that measurement:
 
 - `lightScale` 1 -> 0.5 and `shadowMinContribution` 0.002: the lighting passes trace a quarter of the rays, and
@@ -325,7 +325,7 @@ Software rendering (SwiftShader), so image quality and correctness only; GPU fra
   2 rays per pixel and 0.146 at 4; hall view 0.195, 0.260 and 0.206. Without denoiser and TAA: ReSTIR 0.213 / 0.269
   against 0.304 / 0.326 for plain sampling with 4 rays.
 - GPU frame time: only the first version's High preset has been measured (17.47 ms `restir`, 12.71 ms `plain`,
-  RTX, 1920x1080, 1034 lights); see "Frame budget of High" for the unmeasured estimate of the current defaults.
+  RTX PRO 4000 Blackwell, 1920x1080, 1034 lights); see "Frame budget of High" for the unmeasured estimate of the current defaults.
 - Not checked: noise and ghosting of half-resolution lighting under camera and light motion (the 4-frame offset
   cycle, the stochastic resolve pick). That needs a real GPU at full resolution.
 

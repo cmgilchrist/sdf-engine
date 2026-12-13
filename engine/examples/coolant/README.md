@@ -14,5 +14,5 @@ Docs: [docs/FLUID.md](../../../docs/FLUID.md). Bench and renders: `node engine/f
 
 ![Flood coolant at the tool](shots/tool-t9.jpg)
 
-Stills in `shots/` are 1920x1080 High renders on an RTX laptop GPU (MPM solver, emulsion), scaled to 1280 px.
+Stills in `shots/` are 1920x1080 High renders on an NVIDIA RTX PRO 4000 Blackwell Laptop GPU (MPM solver, emulsion), scaled to 1280 px.
 Render full-size stills and clips with `GPU=1 node engine/fluid/render.mjs`.

@@ -101,4 +101,4 @@ The bench page orbits with the preset's `pinScale`, one 1/60 s step per frame. A
 
 ## Limits
 
-Splats do not cast or receive SDF shadows, and they are not in the field. `.splat` drops SH above degree 0. The sort key is 16-bit on the CPU path. The GPU bitonic path is optional. A software GL (SwiftShader) checks correctness only; it does not predict the RTX frame time.
+Splats do not cast or receive SDF shadows, and they are not in the field. `.splat` drops SH above degree 0. The sort key is 16-bit on the CPU path. The GPU bitonic path is optional. A software GL (SwiftShader) checks correctness only; it does not predict the NVIDIA RTX PRO 4000 Blackwell Laptop GPU frame time.

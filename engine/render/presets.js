@@ -1,6 +1,6 @@
 // Quality presets as data (draft / high / ultra): compile-time #defines of each shader variant + run-time budgets.
 
-// Quality presets, explicit budgets (tuned for 1920x1080 at 60 fps on a discrete RTX laptop GPU in high while moving).
+// Quality presets, explicit budgets (tuned for 1920x1080 at 60 fps on a discrete NVIDIA RTX PRO 4000 Blackwell Laptop GPU in high while moving).
 //   steps / shadowSteps           still (accumulating) primary / shadow march caps
 //   movingSteps / movingShadowSteps   caps while the camera / params / time change (single samples, adaptive scale)
 //   aoTaps                        ENGINE_AO_TAPS (compile-time; ultra's moving frames use the high program's taps)

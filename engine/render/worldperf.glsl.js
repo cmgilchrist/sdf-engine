@@ -62,7 +62,7 @@ void worldSceneRay(vec3 ro, vec3 rd, float tmin, float tmax, int kind);   // wor
 int   gWpKind = -1;          // kind of the ray started last (-1: none yet)
 float gWpTerT = -1.0;        // primary / bounce ray: t of the terrain hit (1e9 = never); < 0 = not computed
 // gWpTerClear and minClear (below) feed nothing in the current models. They stay on purpose: removing them made the
-// draft and creature scenes 30-50 % slower on an RTX laptop GPU under ANGLE Vulkan (driver code generation), at identical pixels.
+// draft and creature scenes 30-50 % slower on an NVIDIA RTX PRO 4000 Blackwell Laptop GPU under ANGLE Vulkan (driver code generation), at identical pixels.
 bool  gWpTerClear = false;   // shadow ray: clears the terrain by more than the penumbra angle
 ${terrain ? `
 // the terrain's Lipschitz slope bound: the measured one (engine/terrain/terrain.glsl.js) covers the rows with displacement; everywhere else the
@@ -123,7 +123,7 @@ void sceneRay(vec3 ro, vec3 rd, float tmin, float tmax, int kind) {
 ${extraSceneRay ? `  ${extraSceneRay}(ro, rd, tmin, tmax, kind);\n` : ''}  gWpKind = kind;
 ${terrain ? `  gWpTerT = -1.0; gWpTerClear = false;
   // primary and bounce rays only: on shadow rays (low sun, steep stamps -> small slope-bounded steps) the march cost more on the
-  // RTX than the terrain evaluations it saved (chase probe E-ch1, High); they keep terrainSDF
+  // RTX PRO 4000 Blackwell than the terrain evaluations it saved (chase probe E-ch1, High); they keep terrainSDF
   if (${on} && kind <= 1) {
     float mc;
     gWpTerT = wpTerrainRayHit(ro, rd, tmin, tmax, mc);

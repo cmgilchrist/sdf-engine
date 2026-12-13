@@ -5,7 +5,7 @@
 //          [--out <dir>] [--size 480x270] [--spp 4] [--qualities balanced,high] [--views iso-front-left,detail,pose]
 //          [--reps 3] [--noise 0.05] [--port 5460]
 // The library folder is served read-only at /library/ for both viewers (never copied). Each viewer root
-// must contain tools/shoot.html (window.shoot API). Headless Chrome with SwiftShader (run under the box
+// must contain tools/shoot.html (window.shoot API). Headless Chrome with SwiftShader (run under a GPU
 // lock: flock /tmp/sdf-chrome.lock node tools/gate.mjs ...). Prints one JSON line per shot and a summary;
 // PASS = mean|d| <= 0.5/255 and px>16 <= 0.05 % and ms/sample(B) <= ms/sample(A) * (1 + noise).
 import http from 'http';

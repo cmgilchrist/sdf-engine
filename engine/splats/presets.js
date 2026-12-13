@@ -1,5 +1,5 @@
 // Splat-count and fill-rate presets. High is the 1920x1080 target (~1M splats); draft and ultra
-// scale the same knobs so High can be tightened after an RTX measurement without a code change.
+// scale the same knobs so High can be tightened after an NVIDIA RTX PRO 4000 Blackwell Laptop GPU measurement without a code change.
 // sdfScale is the SDF renderer's moving internal resolution (1 = native). Splats always raster
 // at the canvas resolution; the SDF depth they test against is the raymarch's hit distance.
 

@@ -15,7 +15,7 @@ objects with no extra pass. Reuse: give each object a tight bound and update it 
 marched alone, once per ray, inside `sceneRay()`. Each step is one height fetch, with no objects and no engine-loop overhead, and the step
 is bounded by the terrain's slope, so it never passes a crossing. worldMap's terrain term on that ray is then the distance along the ray to
 the hit, divided by the engine's over-relaxation so a relaxed step never passes a crest. The exact `terrainSDF()` is used within a few
-pixels of the hit and for normals, AO taps and shadow rays (a per-ray march on shadow rays cost more than it saved on the RTX: low sun
+pixels of the hit and for normals, AO taps and shadow rays (a per-ray march on shadow rays cost more than it saved on the NVIDIA RTX PRO 4000 Blackwell Laptop GPU: low sun
 angles over steep stamps). Reuse: put `WORLDPERF_HELPERS` before the object functions and `worldPerfGlsl()` after them,
 before `world.glsl`. It defines the engine hook itself and calls `worldSceneRay`.
 

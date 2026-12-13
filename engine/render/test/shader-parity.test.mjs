@@ -5,7 +5,7 @@
 //   + ENGINE_COUNT debug eval counter (off by default; no define emitted)
 //   + hybrid fill-light GGX lobe (as the path tracer's fill NEE; quality change, FLIP vs the path-traced reference
 //     down), then Env.fillSpec (per-model weight of that lobe, default 1, so only models that set it change),
-//     then the ambient ray set up at the inner loop's exit again (4-8 % faster on the RTX, gate 0.000): the hashes below. Update them only together with a gate run that documents the image (non-)change.
+//     then the ambient ray set up at the inner loop's exit again (4-8 % faster on the NVIDIA RTX PRO 4000 Blackwell Laptop GPU, gate 0.000): the hashes below. Update them only together with a gate run that documents the image (non-)change.
 //   node --test render/test/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -5,7 +5,7 @@
 // The covariance math matches engine/splats/project.js.
 //
 // Precision: GLSL ES gives sampler2D a default precision of lowp, and `precision highp float` does not
-// change it. A GPU that honours relaxed precision (seen on an RTX through ANGLE Vulkan) then returns
+// change it. A GPU that honours relaxed precision (seen on an NVIDIA RTX PRO 4000 Blackwell Laptop GPU through ANGLE Vulkan) then returns
 // float texels at 16 bits, which rounds a splat index above 2048 to a neighbour. Every shader here
 // declares `precision highp sampler2D`, and the sort order is an integer vertex attribute, so an index
 // never passes through a float texel on the default path.

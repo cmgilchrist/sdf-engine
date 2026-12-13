@@ -239,7 +239,7 @@ window.__brickProbe = async ({ w = 192, h = 108, ref = null, quality = 'draft', 
     let lit = 0;
     for (let i = 0; i < a.length; i += 4) if (a[i] + a[i + 1] + a[i + 2] > 0) lit++;
     check.image = { ...imageDiff(a, b, gl.drawingBufferWidth), ref: modeName(refEval), w, h, nonBlack: lit / (a.length / 4) };
-    // A flat or empty brick frame against the reference lands far above this (the pass-1 RTX frame: > 40).
+    // A flat or empty brick frame against the reference lands far above this (the pass-1 NVIDIA RTX PRO 4000 Blackwell Laptop GPU frame: > 40).
     check.image.ok = check.image.meanAbs <= IMAGE_LIMIT && check.image.nonBlack > 0.5;
     check.ok = !!(check.probe ? check.probe.ok : true) && check.image.ok;
   } catch (e) {

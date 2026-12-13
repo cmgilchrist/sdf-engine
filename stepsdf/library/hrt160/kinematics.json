@@ -1,0 +1,315 @@
+{
+ "schema": "stepsdf-kinematics/1",
+ "model": "hrt160",
+ "frames": "joint origins/axes in mm in the parent link frame; all link frames coincide with the model (STEP) frame when every joint is at 0 (manifest convention). kinematics.urdf uses metres/radians with link frames translated to joint origins.",
+ "links": [
+  {
+   "name": "frame",
+   "parent": null,
+   "instances": [
+    0,
+    4,
+    5,
+    6,
+    7,
+    14,
+    15,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    87,
+    88,
+    89,
+    90,
+    91,
+    92,
+    93,
+    94,
+    95,
+    96
+   ]
+  },
+  {
+   "name": "platter-A",
+   "parent": "frame",
+   "instances": [
+    1,
+    2,
+    3,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    30
+   ]
+  }
+ ],
+ "joints": [
+  {
+   "name": "platter-A_joint",
+   "type": "continuous",
+   "parent": "frame",
+   "child": "platter-A",
+   "origin": [
+    8.995089988085198,
+    90.96908499999995,
+    127.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": -360.0,
+    "upper": 360.0
+   },
+   "units": "deg",
+   "home": 0.0,
+   "label": "A axis (platter)",
+   "fit": {
+    "method": "revolute: coaxial 58 cone, 48 cylinder, 22 torus faces (area 76841 mm2, max radius 85.090 mm)",
+    "residual": {
+     "mm": 2.424925170124561e-14,
+     "deg": 0.0
+    },
+    "angleToHintDeg": 0.0
+   },
+   "note": "B-rep fit confirmed: axis is CAD X through the origin (coaxial platter/spindle/brake-disc faces, residual ~0). Rotating members: platter 20-4151, spindle 10000048171, brake disc 20-4153, bolt circles 40-16372 x6 and 40-1697 x8. Continuous rotary, no mechanical stop. Haas HRT160 resolution 0.001 deg, max programmed step 999.999 deg; viewer range [-360,360] wraps. Placed center height 127.00 mm.",
+   "mountCurrent": {
+    "side": "right-facing-left",
+    "direction": "reverse",
+    "note": "STEP pose has the faceplate toward -X (right end of the table); Haas Reverse rotary setting makes +A the right-hand rule about machine +X. Left-facing-right/standard is added by the mount-side option."
+   }
+  }
+ ],
+ "linkAssignment": [
+  {
+   "link": "platter-A",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 1,
+     "name": "10000048171-10-22-2020"
+    },
+    {
+     "instance": 2,
+     "name": "20-4151-10-22-2020"
+    },
+    {
+     "instance": 3,
+     "name": "20-4153-10-22-2020"
+    },
+    {
+     "instance": 8,
+     "name": "40-16372-10-22-2020"
+    },
+    {
+     "instance": 9,
+     "name": "40-16372-10-22-2020"
+    },
+    {
+     "instance": 10,
+     "name": "40-16372-10-22-2020"
+    },
+    {
+     "instance": 11,
+     "name": "40-16372-10-22-2020"
+    },
+    {
+     "instance": 12,
+     "name": "40-16372-10-22-2020"
+    },
+    {
+     "instance": 13,
+     "name": "40-16372-10-22-2020"
+    },
+    {
+     "instance": 16,
+     "name": "40-1697-10-22-2020"
+    },
+    {
+     "instance": 17,
+     "name": "40-1697-10-22-2020"
+    },
+    {
+     "instance": 18,
+     "name": "40-1697-10-22-2020"
+    },
+    {
+     "instance": 19,
+     "name": "40-1697-10-22-2020"
+    },
+    {
+     "instance": 20,
+     "name": "40-1697-10-22-2020"
+    },
+    {
+     "instance": 21,
+     "name": "40-1697-10-22-2020"
+    },
+    {
+     "instance": 22,
+     "name": "40-1697-10-22-2020"
+    },
+    {
+     "instance": 30,
+     "name": "40-1697-10-22-2020"
+    }
+   ]
+  }
+ ],
+ "mount": {
+  "sides": [
+   {
+    "id": "left-facing-right",
+    "label": "Left, facing right",
+    "xf": [
+     -1,
+     0,
+     0,
+     0,
+     0,
+     -1,
+     0,
+     0,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     1
+    ],
+    "axis": [
+     1,
+     0,
+     0
+    ],
+    "axisLetter": "A"
+   },
+   {
+    "id": "right-facing-left",
+    "label": "Right, facing left",
+    "xf": [
+     1,
+     0,
+     0,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0,
+     1
+    ],
+    "axis": [
+     -1,
+     0,
+     0
+    ],
+    "axisLetter": "A"
+   }
+  ],
+  "directions": [
+   "standard",
+   "reverse"
+  ],
+  "current": {
+   "side": "right-facing-left",
+   "direction": "reverse"
+  },
+  "note": "Stored geometry is right-facing-left (platter at -X, faceplate toward -X). side.axis is the Standard direction after xf. Reverse negates it. right+reverse and left+standard are +A = right-hand rule about +X.",
+  "links": [
+   "frame",
+   "platter-A"
+  ],
+  "joints": [
+   "platter-A_joint"
+  ],
+  "centre": [
+   0.0,
+   0.0,
+   124.98457505000019
+  ]
+ }
+}

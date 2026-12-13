@@ -119,7 +119,21 @@ link's SDF in its own frame, so moving a joint never rebuilds geometry. API: `se
 
 ![Arm joint limits](stepsdf/library/arm/previews/limits.png)
 
+## Haas machine models
+
+Four converted Haas machines ship as library entries in the STEP-SDF viewer: the UMC-750 5-axis mill
+(`umc750`), the VF-5/40SS with TR210 trunnion (`vf5tr`), the ST-20Y lathe (`st20y`) and the HRT160
+rotary table (`hrt160`). Each folder under `stepsdf/library/<id>/` holds the converted SDF data, the joint manifest
+(`manifest.json`, `kinematics.json`, `kinematics.urdf`) and previews, and loads with `?model=<id>` (for example
+`http://localhost:5190/?model=umc750`).
+
+The source STEP file and the layout drawing PDFs of each machine are in `stepsdf/library/<id>/source/`. They were
+downloaded from the public Haas Automation website (haascnc.com), and each folder's `source/SOURCE.md` lists the exact
+download URL, size and SHA-256 of every file. Haas Automation, Inc. owns that CAD and those drawings; the converted SDF
+data is a reproduction of the CAD, so these model folders are not covered by the MIT license below.
+
 ## License
 
 MIT, Copyright (c) 2026 Colin M. Gilchrist. See [LICENSE](LICENSE). Third-party work, including the sandworm model
-by earthtojake (MIT) that the sandworm example ports, is credited in [NOTICE](NOTICE).
+by earthtojake (MIT) that the sandworm example ports, is credited in [NOTICE](NOTICE). The Haas model folders under
+`stepsdf/library/{umc750,vf5tr,st20y,hrt160}` are the exception: see "Haas machine models" above.

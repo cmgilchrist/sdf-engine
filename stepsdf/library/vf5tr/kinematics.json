@@ -1,0 +1,662 @@
+{
+ "schema": "stepsdf-kinematics/1",
+ "model": "vf5tr",
+ "frames": "joint origins/axes in mm in the parent link frame; all link frames coincide with the model (STEP) frame when every joint is at 0 (manifest convention). kinematics.urdf uses metres/radians with link frames translated to joint origins.",
+ "links": [
+  {
+   "name": "frame",
+   "parent": null,
+   "instances": [
+    0,
+    2,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    69,
+    70,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82
+   ]
+  },
+  {
+   "name": "saddle-Y",
+   "parent": "frame",
+   "instances": [
+    1
+   ]
+  },
+  {
+   "name": "table-X",
+   "parent": "saddle-Y",
+   "instances": [
+    68,
+    84
+   ]
+  },
+  {
+   "name": "trunnion-A",
+   "parent": "table-X",
+   "instances": [
+    83
+   ]
+  },
+  {
+   "name": "platter-C",
+   "parent": "trunnion-A",
+   "instances": [
+    85
+   ]
+  },
+  {
+   "name": "head-Z",
+   "parent": "frame",
+   "instances": [
+    3,
+    4
+   ]
+  },
+  {
+   "name": "spindle",
+   "parent": "head-Z",
+   "instances": [
+    5
+   ]
+  },
+  {
+   "name": "carousel",
+   "parent": "frame",
+   "instances": [
+    71
+   ]
+  },
+  {
+   "name": "arm-lift",
+   "parent": "frame",
+   "instances": []
+  },
+  {
+   "name": "arm-rotate",
+   "parent": "arm-lift",
+   "instances": [
+    72
+   ]
+  },
+  {
+   "name": "door-left",
+   "parent": "frame",
+   "instances": [
+    30
+   ]
+  },
+  {
+   "name": "door-right",
+   "parent": "frame",
+   "instances": [
+    31,
+    57
+   ]
+  }
+ ],
+ "joints": [
+  {
+   "name": "saddle-Y_joint",
+   "type": "prismatic",
+   "parent": "frame",
+   "child": "saddle-Y",
+   "origin": [
+    0.0,
+    0.0,
+    499.69420010000687
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "limit": {
+    "lower": -660.0,
+    "upper": 0.0
+   },
+   "units": "mm",
+   "home": -331.216,
+   "label": "Y axis (saddle)",
+   "fit": {
+    "method": "prismatic: null direction of 258 planar way faces parallel to the motion (area 1936899 mm2; 258 faces within 3.0 deg of the hint)",
+    "residual": {
+     "deg": 4.029793534437376e-14,
+     "mm": null
+    },
+    "angleToHintDeg": 0.0
+   }
+  },
+  {
+   "name": "table-X_joint",
+   "type": "prismatic",
+   "parent": "saddle-Y",
+   "child": "table-X",
+   "origin": [
+    0.0,
+    0.0,
+    499.69420010000687
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": -1116.736,
+    "upper": 153.264
+   },
+   "units": "mm",
+   "home": -481.736,
+   "label": "X axis (table)",
+   "fit": {
+    "method": "prismatic: null direction of 864 planar way faces parallel to the motion (area 4093508 mm2; 874 faces within 3.0 deg of the hint)",
+    "residual": {
+     "deg": 3.066048313586523e-13,
+     "mm": null
+    },
+    "angleToHintDeg": 0.0
+   }
+  },
+  {
+   "name": "trunnion-A_joint",
+   "type": "revolute",
+   "parent": "table-X",
+   "child": "trunnion-A",
+   "origin": [
+    0.0,
+    -1081.1510000000148,
+    1244.6000000998706
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": -120.0,
+    "upper": 120.0
+   },
+   "units": "deg",
+   "home": 0.0,
+   "label": "A axis (trunnion tilt)",
+   "fit": {
+    "method": "revolute: coaxial 4 cone, 23 cylinder faces (area 51855 mm2, max radius 111.125 mm)",
+    "residual": {
+     "mm": 2.2737367544323206e-13,
+     "deg": 0.0
+    },
+    "angleToHintDeg": 0.0
+   }
+  },
+  {
+   "name": "platter-C_joint",
+   "type": "continuous",
+   "parent": "trunnion-A",
+   "child": "platter-C",
+   "origin": [
+    -481.73639999999926,
+    -1081.1509999999996,
+    1198.9812001000068
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limit": {
+    "lower": -360.0,
+    "upper": 360.0
+   },
+   "units": "deg",
+   "home": 0.0,
+   "label": "C axis (platter)",
+   "fit": {
+    "method": "revolute: coaxial 76 cone, 16 cylinder, 2 torus faces (area 50986 mm2, max radius 111.125 mm)",
+    "residual": {
+     "mm": 0.0,
+     "deg": 0.0
+    },
+    "angleToHintDeg": 0.0
+   }
+  },
+  {
+   "name": "head-Z_joint",
+   "type": "prismatic",
+   "parent": "frame",
+   "child": "head-Z",
+   "origin": [
+    0.0,
+    0.0,
+    499.69420010000687
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limit": {
+    "lower": -635.0,
+    "upper": 0.0
+   },
+   "units": "mm",
+   "home": -317.5,
+   "label": "Z axis (spindle head)",
+   "fit": {
+    "method": "prismatic: null direction of 1046 planar way faces parallel to the motion (area 7368691 mm2; 1059 faces within 3.0 deg of the hint)",
+    "residual": {
+     "deg": 1.0239334058643422e-08,
+     "mm": null
+    },
+    "angleToHintDeg": 0.0
+   }
+  },
+  {
+   "name": "spindle_joint",
+   "type": "continuous",
+   "parent": "head-Z",
+   "child": "spindle",
+   "origin": [
+    0.0,
+    -749.9349999999998,
+    1801.9292001000067
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limit": {
+    "lower": -36000.0,
+    "upper": 36000.0
+   },
+   "units": "deg",
+   "home": 0.0,
+   "label": "Spindle rotation",
+   "fit": {
+    "method": "revolute: coaxial 57 cone, 49 cylinder, 46 torus faces (area 121290 mm2, max radius 86.360 mm)",
+    "residual": {
+     "mm": 2.0451909173552067e-13,
+     "deg": 0.0
+    },
+    "angleToHintDeg": 0.0
+   }
+  },
+  {
+   "name": "carousel_joint",
+   "type": "continuous",
+   "parent": "frame",
+   "child": "carousel",
+   "origin": [
+    -489.59,
+    -611.1671800000203,
+    2074.217340100031
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": -36000.0,
+    "upper": 36000.0
+   },
+   "units": "deg",
+   "home": 0.0,
+   "label": "Tool carousel index",
+   "fit": {
+    "method": "revolute: coaxial 1 cylinder faces (area 114651 mm2, max radius 373.545 mm)",
+    "residual": {
+     "mm": 0.0,
+     "deg": 0.0
+    },
+    "angleToHintDeg": 0.0
+   }
+  },
+  {
+   "name": "arm-lift_joint",
+   "type": "prismatic",
+   "parent": "frame",
+   "child": "arm-lift",
+   "origin": [
+    0.0,
+    0.0,
+    499.69420010000687
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limit": {
+    "lower": 0.0,
+    "upper": 115.824
+   },
+   "units": "mm",
+   "home": 0.0,
+   "label": "Tool-changer arm lift",
+   "fit": {
+    "method": "config hint (link has no geometry)",
+    "residual": null,
+    "angleToHintDeg": null
+   }
+  },
+  {
+   "name": "arm-rotate_joint",
+   "type": "revolute",
+   "parent": "arm-lift",
+   "child": "arm-rotate",
+   "origin": [
+    -256.61619999998743,
+    -681.2711800000214,
+    1486.055200100007
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "limit": {
+    "lower": 0.0,
+    "upper": 90.0
+   },
+   "units": "deg",
+   "home": 0.0,
+   "label": "Tool-changer arm swing",
+   "fit": {
+    "method": "revolute: coaxial 16 cylinder faces (area 84794 mm2, max radius 49.530 mm)",
+    "residual": {
+     "mm": 1.079127057444956e-11,
+     "deg": 0.0
+    },
+    "angleToHintDeg": 0.0
+   }
+  },
+  {
+   "name": "door-left_joint",
+   "type": "prismatic",
+   "parent": "frame",
+   "child": "door-left",
+   "origin": [
+    0.0,
+    0.0,
+    499.69420010000687
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": 0.0,
+    "upper": 700.0
+   },
+   "units": "mm",
+   "home": 0.0,
+   "label": "Left door",
+   "fit": {
+    "method": "prismatic: null direction of 93 planar way faces parallel to the motion (area 1959394 mm2; 93 faces within 3.0 deg of the hint)",
+    "residual": {
+     "deg": 3.1555848828528557e-13,
+     "mm": null
+    },
+    "angleToHintDeg": 0.0
+   }
+  },
+  {
+   "name": "door-right_joint",
+   "type": "prismatic",
+   "parent": "frame",
+   "child": "door-right",
+   "origin": [
+    0.0,
+    0.0,
+    499.69420010000687
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": 0.0,
+    "upper": 700.0
+   },
+   "units": "mm",
+   "home": 0.0,
+   "label": "Right door",
+   "fit": {
+    "method": "prismatic: null direction of 98 planar way faces parallel to the motion (area 1962314 mm2; 98 faces within 3.0 deg of the hint)",
+    "residual": {
+     "deg": 3.1543880580984145e-13,
+     "mm": null
+    },
+    "angleToHintDeg": 0.0
+   }
+  }
+ ],
+ "linkAssignment": [
+  {
+   "link": "saddle-Y",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 1,
+     "name": "saddle [solid 1]"
+    }
+   ]
+  },
+  {
+   "link": "table-X",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 68,
+     "name": "table [solid 69]"
+    },
+    {
+     "instance": 84,
+     "name": "TR210 trunnion body [solid 107]"
+    }
+   ]
+  },
+  {
+   "link": "trunnion-A",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 83,
+     "name": "TR210 A-axis cradle [solid 106]"
+    }
+   ]
+  },
+  {
+   "link": "platter-C",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 85,
+     "name": "210 mm platter [solid 108]"
+    }
+   ]
+  },
+  {
+   "link": "head-Z",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 3,
+     "name": "spindle head casting [solid 3]"
+    },
+    {
+     "instance": 4,
+     "name": "spindle head upper casting [solid 4]"
+    }
+   ]
+  },
+  {
+   "link": "spindle",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 5,
+     "name": "40-taper spindle [solid 5]"
+    }
+   ]
+  },
+  {
+   "link": "carousel",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 71,
+     "name": "30-SMTC carousel [solid 72]"
+    }
+   ]
+  },
+  {
+   "link": "arm-lift",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": []
+  },
+  {
+   "link": "arm-rotate",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 72,
+     "name": "SMTC tool-change arm [solid 75]"
+    }
+   ]
+  },
+  {
+   "link": "door-left",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 30,
+     "name": "left front door [solid 30]"
+    }
+   ]
+  },
+  {
+   "link": "door-right",
+   "tree": [],
+   "joined": [
+    {
+     "instance": 57,
+     "name": "10000085498_VF-5_50_defeature_40T UP#51",
+     "reason": "touches only moving parts: right front door [solid 31]"
+    }
+   ],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 31,
+     "name": "right front door [solid 31]"
+    },
+    {
+     "instance": 57,
+     "name": "10000085498_VF-5_50_defeature_40T UP#51"
+    }
+   ]
+  }
+ ]
+}

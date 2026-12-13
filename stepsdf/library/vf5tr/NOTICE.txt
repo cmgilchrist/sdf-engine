@@ -1,0 +1,7 @@
+Haas VF-5/40SS with TR210 trunnion: derived SDF library entry.
+
+Derived from Haas Automation, Inc. CAD data (VF-5_40_SS_TR_STEP__3_2022.step) that Haas publishes for
+public download at haascnc.com (see source/SOURCE.md). The Haas STEP file and layout drawings in source/
+are unmodified copies of those downloads. Haas Automation, Inc. owns the source CAD and drawings.
+The signed distance data (sdf.bin) is a geometric reproduction of that CAD and is not covered by the
+repository's MIT licence; the converter, viewer and engine code in this repository are MIT.

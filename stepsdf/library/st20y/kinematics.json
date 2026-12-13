@@ -1,0 +1,748 @@
+{
+ "schema": "stepsdf-kinematics/1",
+ "model": "st20y",
+ "frames": "joint origins/axes in mm in the parent link frame; all link frames coincide with the model (STEP) frame when every joint is at 0 (manifest convention). kinematics.urdf uses metres/radians with link frames translated to joint origins.",
+ "links": [
+  {
+   "name": "frame",
+   "parent": null,
+   "instances": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    85,
+    86,
+    87,
+    88,
+    89,
+    90,
+    91,
+    92,
+    93,
+    94,
+    95,
+    96,
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112,
+    113,
+    119,
+    120,
+    153,
+    154,
+    155,
+    156,
+    161,
+    163,
+    167,
+    168
+   ]
+  },
+  {
+   "name": "carriage-Z",
+   "parent": "frame",
+   "instances": [
+    114,
+    115,
+    116,
+    117,
+    118,
+    121,
+    122,
+    123,
+    124,
+    125,
+    126,
+    127
+   ]
+  },
+  {
+   "name": "slide-Y",
+   "parent": "carriage-Z",
+   "instances": [
+    128,
+    129,
+    130,
+    131,
+    132,
+    133,
+    134,
+    135,
+    136
+   ]
+  },
+  {
+   "name": "turret-X",
+   "parent": "slide-Y",
+   "instances": [
+    137,
+    138,
+    139,
+    141,
+    142,
+    143,
+    145,
+    146,
+    147,
+    148,
+    149,
+    150,
+    151,
+    152
+   ]
+  },
+  {
+   "name": "turret",
+   "parent": "turret-X",
+   "instances": [
+    140,
+    144
+   ]
+  },
+  {
+   "name": "spindle-C",
+   "parent": "frame",
+   "instances": [
+    157,
+    158,
+    159,
+    162,
+    164,
+    165,
+    166,
+    169,
+    170
+   ]
+  },
+  {
+   "name": "sub-spindle-C",
+   "parent": "frame",
+   "instances": [
+    160
+   ]
+  },
+  {
+   "name": "door",
+   "parent": "frame",
+   "instances": [
+    80,
+    81,
+    82,
+    83,
+    84
+   ]
+  }
+ ],
+ "joints": [
+  {
+   "name": "carriage-Z_joint",
+   "type": "prismatic",
+   "parent": "frame",
+   "child": "carriage-Z",
+   "origin": [
+    0.0,
+    0.0,
+    1005.2175791940078
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": -533.0,
+    "upper": 0.0
+   },
+   "units": "mm",
+   "home": -266.5,
+   "label": "Z axis (carriage)",
+   "fit": {
+    "method": "prismatic: null direction of 416 planar way faces parallel to the motion (area 2092087 mm2; 420 faces within 3.0 deg of the hint); axis sign set to Haas + tool direction",
+    "residual": {
+     "deg": 1.5032993579259132e-13,
+     "mm": null
+    },
+    "angleToHintDeg": 0.0
+   },
+   "limitSource": "layout PDF p.4 st-20y-25y_layout_drawing_2020-11.pdf: Z work envelope 21.0 in [533 mm], also drawn on p.5. Footnote: shift that envelope in Z by the tool protrusion. Later Haas spec 22.5 in / 572 mm is overridden by this drawing.",
+   "axisAudit": "parallel to machine +Z (world +X). +Z is tool motion away from the main chuck toward the sub-spindle. Layout p.4-5 draw the 533 mm envelope from the chuck toward the tailstock and have no +Z arrow. STEP pose stays the +Z end (joint 0). axis [1, 0, 0]"
+  },
+  {
+   "name": "slide-Y_joint",
+   "type": "prismatic",
+   "parent": "carriage-Z",
+   "child": "slide-Y",
+   "origin": [
+    0.0,
+    0.0,
+    1005.2175791940078
+   ],
+   "axis": [
+    -4.141758656338193e-05,
+    -0.8196075628287641,
+    0.572925336530404
+   ],
+   "limit": {
+    "lower": -50.8,
+    "upper": 50.8
+   },
+   "units": "mm",
+   "home": 0.0,
+   "label": "Y axis (slide)",
+   "fit": {
+    "method": "prismatic: null direction of 181 planar way faces parallel to the motion (area 1904770 mm2; 181 faces within 3.0 deg of the hint)",
+    "residual": {
+     "deg": 0.27644376926432174,
+     "mm": null
+    },
+    "angleToHintDeg": 0.15047832790275756
+   },
+   "limitSource": "layout PDF p.5 st-20y-25y_layout_drawing_2020-11.pdf: Y Axis Travel Envelope 2 in [50.8 mm] each side of the Y axis centerline",
+   "axisAudit": "parallel to machine +Y, perpendicular to X and Z. Layout p.5 is symmetric +/-50.8 mm about the Y centerline and has no +Y arrow. +Y completes the right-handed set and raises the tool. STEP pose is Y0. axis [-0, -0.820, 0.573]"
+  },
+  {
+   "name": "turret-X_joint",
+   "type": "prismatic",
+   "parent": "slide-Y",
+   "child": "turret-X",
+   "origin": [
+    0.0,
+    0.0,
+    1005.2175791940078
+   ],
+   "axis": [
+    0.0,
+    0.5735764363511014,
+    0.819152044288953
+   ],
+   "limit": {
+    "lower": -213.0,
+    "upper": 0.0
+   },
+   "units": "mm",
+   "home": -106.5,
+   "label": "X axis (turret slide)",
+   "fit": {
+    "method": "prismatic: null direction of 229 planar way faces parallel to the motion (area 1098223 mm2; 517 faces within 3.0 deg of the hint); axis sign set to Haas + tool direction",
+    "residual": {
+     "deg": 2.454682588043196e-13,
+     "mm": null
+    },
+    "angleToHintDeg": 0.0
+   },
+   "limitSource": "layout PDF p.5 st-20y-25y_layout_drawing_2020-11.pdf: X Axis Travel 8.4 in [213 mm]; 0.88 in [22.35 mm] of that travel is below the spindle centerline",
+   "axisAudit": "parallel to machine +X, up the slant, away from the spindle centerline. Layout p.5 labels X Axis Travel along the wedge and has no +X arrow. Only 0.88 in of the 8.4 in travel is below the spindle. STEP pose stays the retracted end. axis [0, 0.574, 0.819]"
+  },
+  {
+   "name": "turret_joint",
+   "type": "continuous",
+   "parent": "turret-X",
+   "child": "turret",
+   "origin": [
+    1000.0,
+    261.98273508966247,
+    1379.3677001130275
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": -360.0,
+    "upper": 360.0
+   },
+   "units": "deg",
+   "home": 0.0,
+   "label": "Turret index",
+   "fit": {
+    "method": "revolute: coaxial 9 cone, 43 cylinder, 18 torus faces (area 218428 mm2, max radius 111.100 mm)",
+    "residual": {
+     "mm": 2.2737367544323206e-13,
+     "deg": 0.0
+    },
+    "angleToHintDeg": 0.0
+   },
+   "limitSource": "Haas spec 12-station VDI turret, bidirectional index; +/-360 deg reaches every station. Layout st-20y-25y_layout_drawing_2020-11.pdf p.4-5 shows BMT tool envelopes, not a turret-index angle.",
+   "axisAudit": "parallel to machine +Z, not a lettered axis. Positive rotation is the right-hand rule about +Z. Layout pages 1-8 have no turret rotation arrow. axis [1, 0, 0]"
+  },
+  {
+   "name": "spindle-C_joint",
+   "type": "continuous",
+   "parent": "frame",
+   "child": "spindle-C",
+   "origin": [
+    0.0,
+    0.0,
+    1005.2175791940078
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": -36000.0,
+    "upper": 36000.0
+   },
+   "units": "deg",
+   "home": 0.0,
+   "label": "C axis (main spindle)",
+   "fit": {
+    "method": "revolute: coaxial 83 cone, 139 cylinder, 52 torus faces (area 910470 mm2, max radius 127.000 mm)",
+    "residual": {
+     "mm": 9.097167056493427e-13,
+     "deg": 0.0
+    },
+    "angleToHintDeg": 0.0
+   },
+   "limitSource": "layout PDF p.7 st-20y-25y_layout_drawing_2020-11.pdf: spindle nose detail, no angular stop. Continuous C; Haas spec 4000 rpm publishes no angle.",
+   "axisAudit": "table-carried C, parallel to machine +Z. Positive rotation is the right-hand rule about +Z (clockwise when facing the chuck, looking along -Z). Layout pages 1-8 have no C arrow. layout.positiveAxis [1, 0, 0] matches the joint axis. axis [1, 0, 0]",
+   "layout": {
+    "source": "layout PDF p.7 st-20y-25y_layout_drawing_2020-11.pdf (no rotation arrow; +C kept as right-hand about machine +Z)",
+    "positiveAxis": [
+     1,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "name": "sub-spindle-C_joint",
+   "type": "continuous",
+   "parent": "frame",
+   "child": "sub-spindle-C",
+   "origin": [
+    0.0,
+    0.001270000023438913,
+    1004.975741797498
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": -36000.0,
+    "upper": 36000.0
+   },
+   "units": "deg",
+   "home": 0.0,
+   "label": "C axis (sub-spindle)",
+   "fit": {
+    "method": "revolute: coaxial 2 cone, 12 cylinder faces (area 42557 mm2, max radius 67.500 mm)",
+    "residual": {
+     "mm": 2.168404344971009e-19,
+     "deg": 0.0
+    },
+    "angleToHintDeg": 0.0
+   },
+   "limitSource": "layout PDF p.7 st-20y-25y_layout_drawing_2020-11.pdf: main and sub-spindle nose table, no angular stop. Continuous. B-axis travel is not a separate solid.",
+   "axisAudit": "table-carried C, same sign as the main spindle, right-hand rule about machine +Z. Layout pages 1-8 have no sub-spindle rotation arrow. layout.positiveAxis [1, 0, 0] matches the joint axis. axis [1, 0, 0]",
+   "layout": {
+    "source": "layout PDF p.7 st-20y-25y_layout_drawing_2020-11.pdf (no rotation arrow; +C kept as right-hand about machine +Z)",
+    "positiveAxis": [
+     1,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "name": "door_joint",
+   "type": "prismatic",
+   "parent": "frame",
+   "child": "door",
+   "origin": [
+    0.0,
+    0.0,
+    1005.2175791940078
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "limit": {
+    "lower": 0.0,
+    "upper": 809.0
+   },
+   "units": "mm",
+   "home": 0.0,
+   "label": "Operator door",
+   "fit": {
+    "method": "prismatic: null direction of 84 planar way faces parallel to the motion (area 2918720 mm2; 84 faces within 3.0 deg of the hint)",
+    "residual": {
+     "deg": 6.883674076810026e-14,
+     "mm": null
+    },
+    "angleToHintDeg": 0.0
+   },
+   "limitSource": "CAD-derived: door panel solid 83 spans 809 mm along the bed. Layout st-20y-25y_layout_drawing_2020-11.pdf pages 1-8 do not dimension the door stroke.",
+   "axisAudit": "parallel to machine +Z along the bed, not a lettered axis. Opens from the closed pose toward the tailstock. axis [1, 0, 0]"
+  }
+ ],
+ "linkAssignment": [
+  {
+   "link": "carriage-Z",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 114,
+     "name": "Z carriage [solid 114]"
+    },
+    {
+     "instance": 115,
+     "name": "10000094566"
+    },
+    {
+     "instance": 116,
+     "name": "10000094566"
+    },
+    {
+     "instance": 117,
+     "name": "10000089181"
+    },
+    {
+     "instance": 118,
+     "name": "10000093449"
+    },
+    {
+     "instance": 121,
+     "name": "10000112150"
+    },
+    {
+     "instance": 122,
+     "name": "50-9011_02"
+    },
+    {
+     "instance": 123,
+     "name": "10000095608"
+    },
+    {
+     "instance": 124,
+     "name": "10000095608"
+    },
+    {
+     "instance": 125,
+     "name": "50-9011_02"
+    },
+    {
+     "instance": 126,
+     "name": "50-9011_02"
+    },
+    {
+     "instance": 127,
+     "name": "50-9011_02"
+    }
+   ]
+  },
+  {
+   "link": "slide-Y",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 128,
+     "name": "Y slide [solid 128]"
+    },
+    {
+     "instance": 129,
+     "name": "50-0044_01"
+    },
+    {
+     "instance": 130,
+     "name": "50-0044_01"
+    },
+    {
+     "instance": 131,
+     "name": "10000085410"
+    },
+    {
+     "instance": 132,
+     "name": "10000112162"
+    },
+    {
+     "instance": 133,
+     "name": "10000112136"
+    },
+    {
+     "instance": 134,
+     "name": "10000112147#0"
+    },
+    {
+     "instance": 135,
+     "name": "10000112147#1"
+    },
+    {
+     "instance": 136,
+     "name": "10000112129"
+    }
+   ]
+  },
+  {
+   "link": "turret-X",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 137,
+     "name": "10000095520"
+    },
+    {
+     "instance": 138,
+     "name": "10000042863"
+    },
+    {
+     "instance": 139,
+     "name": "58-5107"
+    },
+    {
+     "instance": 141,
+     "name": "10000031653"
+    },
+    {
+     "instance": 142,
+     "name": "10000072588"
+    },
+    {
+     "instance": 143,
+     "name": "turret housing [solid 143]"
+    },
+    {
+     "instance": 145,
+     "name": "10000089410"
+    },
+    {
+     "instance": 146,
+     "name": "10000096087"
+    },
+    {
+     "instance": 147,
+     "name": "10000087892#0"
+    },
+    {
+     "instance": 148,
+     "name": "10000087892#1"
+    },
+    {
+     "instance": 149,
+     "name": "10000087892#2"
+    },
+    {
+     "instance": 150,
+     "name": "10000087736#0"
+    },
+    {
+     "instance": 151,
+     "name": "10000087736#1"
+    },
+    {
+     "instance": 152,
+     "name": "10000087736#2"
+    }
+   ]
+  },
+  {
+   "link": "turret",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 140,
+     "name": "10000081559"
+    },
+    {
+     "instance": 144,
+     "name": "VDI turret [solid 144]"
+    }
+   ]
+  },
+  {
+   "link": "spindle-C",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 157,
+     "name": "10 in chuck [solid 166]"
+    },
+    {
+     "instance": 158,
+     "name": "ST-20Y CHUCK 10inch#1"
+    },
+    {
+     "instance": 159,
+     "name": "ST-20Y CHUCK 10inch#2"
+    },
+    {
+     "instance": 162,
+     "name": "spindle shaft [solid 171]"
+    },
+    {
+     "instance": 164,
+     "name": "10000090347"
+    },
+    {
+     "instance": 165,
+     "name": "10000090352"
+    },
+    {
+     "instance": 166,
+     "name": "10000110294"
+    },
+    {
+     "instance": 169,
+     "name": "10000098136"
+    },
+    {
+     "instance": 170,
+     "name": "10000098108"
+    }
+   ]
+  },
+  {
+   "link": "sub-spindle-C",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 160,
+     "name": "sub-spindle chuck [solid 169]"
+    }
+   ]
+  },
+  {
+   "link": "door",
+   "tree": [],
+   "joined": [],
+   "removed": [],
+   "ambiguous": [],
+   "members": [
+    {
+     "instance": 80,
+     "name": "22-8895_01"
+    },
+    {
+     "instance": 81,
+     "name": "10000096242"
+    },
+    {
+     "instance": 82,
+     "name": "10000090638#0"
+    },
+    {
+     "instance": 83,
+     "name": "10000090638#1"
+    },
+    {
+     "instance": 84,
+     "name": "10000090638#2"
+    }
+   ]
+  }
+ ]
+}

@@ -127,13 +127,15 @@ rotary table (`hrt160`). Each folder under `stepsdf/library/<id>/` holds the con
 (`manifest.json`, `kinematics.json`, `kinematics.urdf`) and previews, and loads with `?model=<id>` (for example
 `http://localhost:5190/?model=umc750`).
 
-The source STEP file and the layout drawing PDFs of each machine are in `stepsdf/library/<id>/source/`. They were
-downloaded from the public Haas Automation website (haascnc.com), and each folder's `source/SOURCE.md` lists the exact
-download URL, size and SHA-256 of every file. Haas Automation, Inc. owns that CAD and those drawings; the converted SDF
-data is a reproduction of the CAD, so these model folders are not covered by the MIT license below.
+Each machine folder holds only the SDF model and links to the originals: `stepsdf/library/<id>/source/SOURCE.md` lists
+each original STEP file and layout drawing PDF with what it is, its size, its SHA-256 and its exact download URL on the
+Haas Automation website (haascnc.com), plus the matching haascnc.com product page. The originals are by Haas Automation,
+Inc., are publicly downloadable from haascnc.com, and are not included in this repository. The code and these SDF models
+are under the MIT license below. Haas Automation, Inc. owns the original CAD, drawings and trademarks. This project is
+not affiliated with or endorsed by Haas Automation, Inc.
 
 ## License
 
 MIT, Copyright (c) 2026 Colin M. Gilchrist. See [LICENSE](LICENSE). Third-party work, including the sandworm model
-by earthtojake (MIT) that the sandworm example ports, is credited in [NOTICE](NOTICE). The Haas model folders under
-`stepsdf/library/{umc750,vf5tr,st20y,hrt160}` are the exception: see "Haas machine models" above.
+by earthtojake (MIT) that the sandworm example ports, is credited in [NOTICE](NOTICE). The Haas SDF models under
+`stepsdf/library/{umc750,vf5tr,st20y,hrt160}` are covered by the same MIT license; see "Haas machine models" above.
